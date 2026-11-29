@@ -1,27 +1,20 @@
-// routes/misc.js — лидерборд, онлайн, пинг, вызовы, общий чат (GET)
+// routes/misc.js — онлайн, пинг, вызовы, общий чат (GET)
+// Лидерборд /api/leaderboard ПЕРЕНЕСЕН В GO (go-service/internal/api/leaderboard.go).
 
 const {
   jwt,
-  db,
   app,
   getAuthToken,
   usersCache,
-  rowToUser,
   isVip,
   getUser,
   globalChat,
   JWT_SECRET,
   onlineUsers,
   pendingChallenges,
-  sanitizeUser,
 } = require('../core');
 
 module.exports = function register(app) {
-app.get('/api/leaderboard', async (req, res) => {
-  const r = await db('SELECT * FROM users ORDER BY rating DESC LIMIT 50');
-  res.json(r.rows.map(row => ({ ...sanitizeUser(rowToUser(row)), online: onlineUsers.has(row.username) })));
-});
-
 
 app.get('/api/online',       (req, res) => res.json({ count: onlineUsers.size }));
 

@@ -101,6 +101,33 @@ separate service alongside the existing Node.js/Express core. Both share
 the same PostgreSQL database. This is an ongoing migration — most of the
 platform still runs on Node.js.
 
+### Go REST API (миграция 2026-11)
+
+REST-домены без активных socket-сессий обслуживает Go-сервис
+(`go-service/`, порт API `127.0.0.1:8082`, роутинг —
+`nginx-go-location.conf`): changelog, блог (+комментарии/реакции), новости
+(+ `/api/upload`), форум, dev-diary, трансляции (+ приём PGN), «дурка»,
+квесты, `/api/stats`, лидерборд, профили и поиск пользователей (`/api/users/*`,
+`/api/user/*`), подписки (`/api/follow/*`), история общего чата
+(`/api/chat/history`).
+
+Осталось в Node.js: Socket.IO/WebSocket целиком (игры, часы, чаты, онлайн),
+auth (register/login/logout/смена пароля/удаление аккаунта), турниры, клубы,
+ЛС, админка и модерация, задачи/Puzzle Storm/Blind, HTML-страницы.
+
+**Авторизация общая**: Node выпускает JWT (HS256, `ch_token` cookie),
+Go проверяет те же токены и ту же метку пароля (`ph`) — сессия
+работает в обоих бэкендах без изменений для фронтенда.
+
+**Мост Node ↔ Go** (`server/internal-bridge.js` + `INTERNAL_BRIDGE_SECRET`):
+presence-список (online-флаги), события автомодерации (`moderation.record`),
+зеркалирование записей в кэши Node — BotModerator и админ-вкладки видят
+контент из Go как раньше. При недоступности Node сайт продолжает работать
+(деградация: online=false, без automod-флагов).
+
+Схема БД для changelog/broadcast/deleted_usernames создают оба сервиса
+идемпотентно при старте.
+
 ---
 
 ## Getting Started (for linux)

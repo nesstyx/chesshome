@@ -46,31 +46,28 @@ for (const method of HTTP_METHODS) {
 
 // Доменные роуты (порядок = исходный порядок routes.js)
 require('./pages')(app);              // HTML-страницы
-require('./auth')(app);               // регистрация/вход/аккаунт
-require('./users')(app);              // профили/поиск/эмодзи
+require('./auth')(app);               // регистрация/вход/аккаунт (+users/search уехал в Go)
+// users — ПЕРЕНЕСЕН В GO (профили/поиск/эмодзи/клубы/игры)
 require('./games')(app);              // API партий
-require('./misc')(app);               // лидерборд/онлайн/пинг/вызовы/чат GET
-require('./quests')(app);             // квесты
+require('./misc')(app);               // онлайн/пинг/вызовы/чат GET (лидерборд уехал в Go)
+// quests — ПЕРЕНЕСЕН В GO
 require('./admin')(app);              // админ-панель
 require('./reports')(app);            // жалобы
 require('./appeals')(app);            // апелляции
 require('./tournaments')(app);        // турниры
 require('./dm')(app);                 // личные сообщения
 require('./admin-diagnostics')(app);  // системные сообщения/аудит ЛС/логи/дашборд
-require('./forum')(app);              // форум
-require('./follow')(app);             // подписки
-require('./blog')(app);               // блог
-require('./news')(app);               // новости
+// forum, follow, news, durka, stats, quests, users, dev-diary — ПЕРЕНЕСЕНЫ В GO
+// (go-service/internal/api/*, роутинг — nginx-go-location.conf). Их API
+// обрабатывает Go; blog/broadcasts/changelog оставляют здесь только HTML.
+require('./blog')(app);               // блог (только HTML /blog/:id/comments)
 require('./clubs')(app);              // клубы
 require('./puzzles')(app);            // задачи
-require('./durka')(app);              // «дурка» (внешние турниры)
 require('./storm')(app);              // Puzzle Storm
 require('./blind')(app);              // Blind Puzzle
 require('./pages-late')(app);         // HTML-страницы (вторая группа)
-require('./stats')(app);              // статистика
-require('./dev-diary')(app);          // дневник разработки
 require('./game-page')(app);          // страница партии /game/:gameId
-require('./broadcasts')(app);         // трансляции /broadcasts (lichess)
+require('./broadcasts')(app);         // трансляции (только HTML-страницы)
 
 // Финальные fallback-маршруты (обязаны быть последними)
 

@@ -1,6 +1,7 @@
 [Unit]
-Description=ChessHome Go service
-After=network.target
+Description=ChessHome Go service (rating + REST API)
+After=network.target postgresql.service
+Wants=postgresql.service
 
 [Service]
 Type=simple
@@ -10,7 +11,35 @@ WorkingDirectory=/opt/chesshome-go
 ExecStart=/opt/chesshome-go/chesshome-go
 NoNewPrivileges=true
 Restart=on-failure
+RestartSec=3
+
+# ── Порты (оба слушателя — только 127.0.0.1, наружу их отдаёт nginx) ──
 Environment=GO_PORT=8081
+Environment=GO_API_PORT=8082
+
+# ── Общие переменные окружения с Node (один .env на оба бэкенда) ────
+# DATABASE_URL, JWT_SECRET, SITE_URL, BROADCAST_PUSH_KEY, DURKA_ADMIN_KEY,
+# SEASON_START, TRUST_PROXY — читаются из /opt/chesshome-go/.env
+EnvironmentFile=/opt/chesshome-go/.env
+
+# ── Мост к Node (presence, automod, синхронизация кэшей) ────────────
+# URL внутреннего HTTP Node.js и общий секрет (тот же INTERNAL_BRIDGE_SECRET
+# должен быть и в .env Node). Если Node слушает не на 10000 — поменяйте.
+Environment=NODE_INTERNAL_URL=http://127.0.0.1:10000
+
+# ── Каталог public/ сайта ───────────────────────────────────────────
+# Нужен только для /api/upload (обложки новостей): Go пишет файлы туда же,
+# куда их отдаёт статика nginx. Поменяйте на реальный путь к public/.
+Environment=PUBLIC_DIR=/opt/chesshome/public
+
+# ── Доверенные proxy-хопы (как TRUST_PROXY в Express) ───────────────
+# 1 = только nginx; 2 = Cloudflare -> nginx (если фронт за CF).
+Environment=TRUST_PROXY=1
+
+# Усиленные ограничения (сервис не должен иметь прав ни на что лишнее)
+ProtectSystem=strict
+ReadOnlyPaths=/opt/chesshome
+ReadWritePaths=/opt/chesshome/public/uploads
 
 [Install]
 WantedBy=multi-user.target

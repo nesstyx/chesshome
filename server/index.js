@@ -1,6 +1,9 @@
 // index.js — точка входа
 
-require('./chat_history');   // история чата из БД — ДО routes (там универсальный app.get('*'))
+// internal-bridge — внутренние эндпоинты для Go-сервиса (presence, automod,
+// синхронизация кэшей). Регистрируется до routes: пути /internal/* не
+// пересекаются с API, но порядок гарантирует их приоритет.
+require('./internal-bridge');
 require('./routes');
 require('./sockets');
 

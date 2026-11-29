@@ -187,13 +187,7 @@ app.post('/api/logout', (req, res) => {
 });
 
 
-app.get('/api/users/search', async (req, res) => {
-  const q = (req.query.q || '').toLowerCase().trim();
-  if (q.length < 1) return res.json([]);
-  const r = await db('SELECT * FROM users WHERE username_low LIKE $1 LIMIT 10', [q + '%']);
-  res.json(r.rows.map(row => ({ ...sanitizeUser(rowToUser(row)), online: onlineUsers.has(rowToUser(row).username) })));
-});
-
+// GET /api/users/search ПЕРЕНЕСЕН В GO (go-service/internal/api/users.go).
 
 app.get('/api/me', authMiddleware, async (req, res) => {
   const me = await getUser(req.user.username.toLowerCase());
