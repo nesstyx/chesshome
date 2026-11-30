@@ -309,7 +309,7 @@ func (s *API) handleBroadcastTournaments(w http.ResponseWriter, r *http.Request)
 		var description sql.NullString
 		var startsAt, createdAt, updatedAt int64
 		var bID sql.NullString
-		var bStartsAt int64
+		var bStartsAt sql.NullInt64
 		var bCreatedAt sql.NullInt64
 		var result, white, black sql.NullString
 		var pgnUpdatedAt sql.NullInt64
@@ -333,7 +333,7 @@ func (s *API) handleBroadcastTournaments(w http.ResponseWriter, r *http.Request)
 			v := pgnUpdatedAt.Int64
 			pgnUpd = &v
 		}
-		st := broadcastStatus(pgnUpd, bStartsAt, result.String)
+		st := broadcastStatus(pgnUpd, bStartsAt.Int64, result.String)
 		game := map[string]any{
 			"status": st,
 			"white":  nullOrNull(white),
