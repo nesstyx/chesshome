@@ -1913,6 +1913,82 @@
   #page-home .hero-title .accent { background-position: 0 0; }
 }
 </style>
+
+<style id="ch-newyear">
+/* ══════════════════════════════════════════════════════════
+   NEW YEAR — START  (включается сам: 1 декабря – 14 января;
+   проверить вне сезона: добавь к адресу ?ny=1)
+   Чтобы убрать совсем — удали 3 куска с пометкой NEW YEAR
+══════════════════════════════════════════════════════════ */
+.ny-garland, .ny-badge { display: none; }
+
+/* гирлянда над главной */
+.ny-on #page-home { position: relative; }
+.ny-on .ny-garland {
+  display: block; position: absolute; left: 0; right: 0; top: 0; height: 58px;
+  pointer-events: none; z-index: 2; overflow: hidden;
+}
+.ny-garland svg { display: block; width: 100%; height: 100%; }
+.ny-wire { fill: none; stroke: rgba(255,255,255,.2); stroke-width: 1.4; }
+.ny-cap  { fill: #2a2d38; }
+.ny-g0, .ny-g1, .ny-g2 { animation: nyTwinkle 3.4s ease-in-out infinite; }
+.ny-g1 { animation-delay: -1.1s; }
+.ny-g2 { animation-delay: -2.2s; }
+@keyframes nyTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+/* плашка с отсчётом до Нового года */
+.ny-on .ny-badge {
+  display: flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%;
+  margin-bottom: 18px; padding: 5px 6px 5px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: #dcecff;
+  background: linear-gradient(120deg, rgba(120,180,255,.16), rgba(201,168,76,.12));
+  border: 1px solid rgba(170,210,255,.32);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.ny-badge-text { font-variant-numeric: tabular-nums; }
+.ny-snow-btn {
+  flex-shrink: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-size: 14px; line-height: 1;
+  color: #cfe6ff; background: rgba(255,255,255,.07);
+  border: 1px solid rgba(170,210,255,.35); cursor: pointer;
+  transition: background .2s, opacity .2s;
+}
+.ny-snow-btn:hover { background: rgba(255,255,255,.16); }
+.ny-snow-btn:focus-visible { outline: 2px solid #9fd0ff; outline-offset: 2px; }
+.ny-snow-btn[aria-pressed="false"] { opacity: .45; }
+
+/* новый порядок детей в hero-text: плашка стала первой, кнопки — шестыми */
+#page-home .hero-text > :nth-child(6) { animation-delay: .6s; }
+
+/* снегопад */
+#ny-snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 90; }
+
+@media (max-width: 600px) {
+  .ny-on .ny-badge { font-size: 12px; padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny-g0, .ny-g1, .ny-g2 { animation: none; }
+}
+
+/* снежные шапки на панелях главной */
+.ny-on .ch-strip-wrap, .ny-on .ch-report-wrap { position: relative; }
+.ny-on .ch-strip-wrap::before, .ny-on .ch-report-wrap::before {
+  content: ''; position: absolute; z-index: 3; pointer-events: none;
+  top: -7px; height: 18px;
+  background:
+    radial-gradient(circle 8px at 50% 6px, #f6faff 97%, transparent) 0 0 / 34px 18px repeat-x,
+    radial-gradient(circle 6px at 50% 6px, #cfe3f7 97%, transparent) 17px 4px / 41px 18px repeat-x,
+    linear-gradient(#f6faff, #f6faff) 0 0 / 100% 6px no-repeat;
+  border-radius: 6px 6px 0 0;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,.4));
+}
+.ny-on .ch-strip-wrap::before  { left: 46px; right: 46px; }
+.ny-on .ch-report-wrap::before { left: 60px; right: 60px; }
+.ny-on.ny-nogarland .ny-garland,
+.ny-on.ny-nogarland .ch-strip-wrap::before,
+.ny-on.ny-nogarland .ch-report-wrap::before { display: none; }
+/* NEW YEAR — END */
+</style>
 </head>
 <body>
 
@@ -2020,6 +2096,7 @@
 <div id="page-app">
 
   <div id="page-home" class="page">
+  <div class="ny-garland" id="ny-garland" aria-hidden="true"></div>
     <!-- Случайная фраза сверху: читается из /data/chess-thoughts.txt (одна фраза = одна строка) -->
     <div class="ch-phrase-wrap" id="ch-phrase-wrap">
       <div class="ch-phrase" id="ch-phrase" role="button" tabindex="0" title="Нажми — будет другая мысль">
@@ -2033,6 +2110,7 @@
 
     <div class="hero">
       <div class="hero-text">
+        <div class="ny-badge" id="ny-badge"><span class="ny-badge-text" id="ny-badge-text"></span><button type="button" class="ny-snow-btn" id="ny-snow-btn" aria-pressed="true" title="Снег">❄</button></div>
         <div class="hero-eyebrow" data-i18n="home.hero_eyebrow">♟ Шахматная платформа нового поколения</div>
         <h1 class="hero-title">
           <span data-i18n="home.hero_title_line1">Играй.</span><br>
@@ -4037,6 +4115,36 @@ window.__pzLbMode = (function(){ try { return localStorage.getItem('pzLbMode') =
     ]
   };
 
+
+  // ── новогодний режим (включается скриптом NEW YEAR: класс ny-on) ──
+  var NY_LABELS = { ru: '🎄 Новогодняя мысль от ChessHome AI', en: '🎄 A New Year thought from ChessHome AI', de: '🎄 Ein Neujahrsgedanke von ChessHome AI' };
+  var NY_PHRASES = {
+    ru: [
+      'Новый год — отличный повод наконец довести до конца хотя бы один дебют.',
+      'Загадай желание: пусть в новом году соперник чаще зевает ферзя.',
+      'Лучший подарок под ёлкой — выигранный эндшпиль.',
+      'Праздничное правило: не жертвуй мандарин без компенсации.',
+      '1 января у всех ровно ноль очков за год — самое время начинать партию.',
+      'Пока бьют куранты, успей просчитать три хода вперёд.'
+    ],
+    en: [
+      "New Year is a great excuse to finally learn one opening all the way through.",
+      "Make a wish: may your opponents hang their queens a bit more often this year.",
+      "The best gift under the tree is a won endgame.",
+      "Holiday rule: never sacrifice a tangerine without compensation.",
+      "On January 1st everyone has exactly zero points for the year — time to start a game.",
+      "While the clock strikes midnight, find time to calculate three moves ahead."
+    ],
+    de: [
+      "Neujahr ist ein guter Anlass, endlich eine Eröffnung bis zum Ende zu lernen.",
+      "Wünsch dir was: Möge dein Gegner dieses Jahr öfter die Dame einstellen.",
+      "Das schönste Geschenk unterm Baum ist ein gewonnenes Endspiel.",
+      "Festtagsregel: Opfere keine Mandarine ohne Kompensation.",
+      "Am 1. Januar hat jeder genau null Punkte für das Jahr — Zeit, eine Partie zu beginnen.",
+      "Während es Mitternacht schlägt, rechne drei Züge voraus."
+    ]
+  };
+
   var wrap  = document.getElementById('ch-phrase-wrap');
   var card  = document.getElementById('ch-phrase');
   var el    = document.getElementById('ch-phrase-text');
@@ -4112,9 +4220,17 @@ window.__pzLbMode = (function(){ try { return localStorage.getItem('pzLbMode') =
   // ── загрузка фраз для языка ──
   function apply(l, list) {
     if (l !== lang) return;          // язык уже сменился, пока грузили
-    phrases = list;
+    var ny = document.documentElement.classList.contains('ny-on');
+    var nyList = ny ? (NY_PHRASES[l] || NY_PHRASES.ru) : [];
+    phrases = list.concat(nyList);
     last = '';
     refill();
+    if (ny) {                                   // в сезон первой показываем новогоднюю мысль
+      if (label) label.textContent = NY_LABELS[l] || NY_LABELS.ru;
+      var pick = nyList[Math.floor(Math.random() * nyList.length)];
+      var at = queue.indexOf(pick);
+      if (at > -1) { queue.splice(at, 1); queue.push(pick); }
+    }
     show(started);
     if (!started) {
       started = true;
@@ -4978,5 +5094,139 @@ function toggleFaq(btn) {
     document.querySelectorAll('#page-home .ch-reveal').forEach(el => { el.classList.add('in'); countUp(el); });
   }
 })();
+</script>
+<script>
+// ══ NEW YEAR — START ══
+(function () {
+  var now = new Date(), m = now.getMonth(), day = now.getDate();
+  var force = /[?&]ny=1(&|$)/.test(location.search);
+  if (!(force || m === 11 || (m === 0 && day <= 14))) return;
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  if (lsGet('ch_newyear') === '0') return;            // выключено в настройках
+  var garlandOn = lsGet('ch_ny_garland') !== '0';     // гирлянда и снежные шапки
+
+  var root = document.documentElement;
+  root.classList.add('ny-on');
+  if (!garlandOn) root.classList.add('ny-nogarland');
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var home = document.getElementById('page-home');
+  var isEn = function () { return /^en/i.test(root.lang || ''); };
+
+  /* ── отсчёт до 1 января ── */
+  var badge = document.getElementById('ny-badge-text');
+  var yearNext = (m === 0 ? now.getFullYear() : now.getFullYear() + 1);
+  var target = new Date(yearNext, 0, 1);
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function tick() {
+    if (!badge || document.hidden) return;
+    var left = target - new Date();
+    var en = isEn();
+    if (m === 0 || left <= 0) {
+      badge.textContent = en ? '🎉 Happy New Year ' + yearNext + '!' : '🎉 С Новым ' + yearNext + ' годом!';
+      return;
+    }
+    var s = Math.floor(left / 1000);
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), mi = Math.floor(s % 3600 / 60), se = s % 60;
+    badge.textContent = en
+      ? '🎄 New Year ' + yearNext + ' in ' + d + 'd ' + pad(h) + 'h ' + pad(mi) + 'm ' + pad(se) + 's'
+      : '🎄 До Нового ' + yearNext + ' года: ' + d + ' д ' + pad(h) + ' ч ' + pad(mi) + ' мин ' + pad(se) + ' с';
+  }
+  tick(); setInterval(tick, 1000);
+
+  /* ── гирлянда ── */
+  var gEl = document.getElementById('ny-garland'), lastW = 0;
+  var COLORS = ['#f2c14e', '#e8473d', '#3fb072', '#74b9ff'];
+  function buildGarland() {
+    if (!gEl || !garlandOn) return;
+    var W = gEl.clientWidth || window.innerWidth;
+    if (!W || W === lastW) return;
+    lastW = W;
+    var n = Math.max(3, Math.round(W / (W < 600 ? 105 : 135))), sw = W / n, sag = 20, y0 = 4;
+    var wire = '', bulbs = '', k = 0;
+    for (var i = 0; i < n; i++) {
+      var x0 = i * sw, x1 = x0 + sw, cx = x0 + sw / 2, cy = y0 + sag * 2;
+      wire += '<path class="ny-wire" d="M' + x0.toFixed(1) + ' ' + y0 + ' Q' + cx.toFixed(1) + ' ' + cy + ' ' + x1.toFixed(1) + ' ' + y0 + '"/>';
+      [0.25, 0.5, 0.75].forEach(function (t) {
+        var u = 1 - t;
+        var x = u * u * x0 + 2 * u * t * cx + t * t * x1;
+        var y = u * u * y0 + 2 * u * t * cy + t * t * y0;
+        var c = COLORS[k % 4];
+        bulbs += '<g class="ny-g' + (k % 3) + '">' +
+          '<rect class="ny-cap" x="' + (x - 1.6).toFixed(1) + '" y="' + (y - 1).toFixed(1) + '" width="3.2" height="4" rx="1"/>' +
+          '<circle cx="' + x.toFixed(1) + '" cy="' + (y + 6.5).toFixed(1) + '" r="9" fill="' + c + '" opacity=".2"/>' +
+          '<circle cx="' + x.toFixed(1) + '" cy="' + (y + 6.5).toFixed(1) + '" r="3.6" fill="' + c + '"/>' +
+          '<circle cx="' + (x - 1).toFixed(1) + '" cy="' + (y + 5.3).toFixed(1) + '" r="1" fill="#fff" opacity=".7"/></g>';
+        k++;
+      });
+    }
+    gEl.innerHTML = '<svg viewBox="0 0 ' + W + ' 58" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">' + wire + bulbs + '</svg>';
+  }
+  buildGarland();
+  var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(buildGarland, 200); });
+
+  /* ── снег ── */
+  var btn = document.getElementById('ny-snow-btn');
+  var snowOn = true;
+  try { snowOn = localStorage.getItem('ch_ny_snow') !== '0'; } catch (e) {}
+  if (reduce) { snowOn = false; if (btn) btn.style.display = 'none'; }
+
+  var cv = document.createElement('canvas');
+  cv.id = 'ny-snow'; cv.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(cv);
+  var ctx = cv.getContext('2d'), W = 0, H = 0, flakes = [], dpr = 1, homeVisible = true, last = 0;
+
+  function syncBtn() {
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', snowOn ? 'true' : 'false');
+    btn.title = isEn() ? (snowOn ? 'Snow: on' : 'Snow: off') : (snowOn ? 'Снег включён' : 'Снег выключен');
+  }
+  syncBtn();
+  if (btn) btn.addEventListener('click', function () {
+    snowOn = !snowOn; syncBtn();
+    try { localStorage.setItem('ch_ny_snow', snowOn ? '1' : '0'); } catch (e) {}
+    if (!snowOn) ctx.clearRect(0, 0, W, H);
+  });
+
+  function mk(initial) {
+    var r = 0.8 + Math.random() * 2.2;
+    return { x: Math.random() * W, y: initial ? Math.random() * H : -8, r: r,
+             v: 22 + r * 14, ph: Math.random() * 6.28, sw: 8 + Math.random() * 18, sp: 0.5 + Math.random() * 0.9,
+             a: 0.35 + r / 3.4 * 0.5 };
+  }
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var count = Math.max(28, Math.min(80, Math.round(W * H / 26000)));
+    while (flakes.length < count) flakes.push(mk(true));
+    flakes.length = count;
+  }
+  resize();
+  var rs; window.addEventListener('resize', function () { clearTimeout(rs); rs = setTimeout(resize, 150); });
+
+  setInterval(function () { homeVisible = !home || home.getClientRects().length > 0; }, 400);
+
+  function frame(t) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+    if (!snowOn || !homeVisible || document.hidden) { if (last) ctx.clearRect(0, 0, W, H); return; }
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.y += f.v * dt;
+      f.ph += f.sp * dt;
+      var x = f.x + Math.sin(f.ph) * f.sw;
+      if (f.y > H + 8) { flakes[i] = mk(false); continue; }
+      ctx.globalAlpha = f.a;
+      ctx.beginPath(); ctx.arc(x, f.y, f.r, 0, 6.2832); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (!reduce) requestAnimationFrame(frame);
+})();
+// ══ NEW YEAR — END ══
 </script>
 </body>

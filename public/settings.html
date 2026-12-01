@@ -149,6 +149,41 @@
       </div>
     </div>
 
+    <!-- НОВЫЙ ГОД (сезонный раздел: виден с 1 декабря по 14 января) -->
+    <div class="settings-section" id="ny-settings" style="display:none">
+      <div class="settings-title" id="ny-title">🎄 Новый год</div>
+      <div class="settings-row">
+        <div class="settings-label">
+          <div class="settings-label-name" id="ny-master-name">Новогоднее оформление</div>
+          <div class="settings-label-desc" id="ny-master-desc">Гирлянда, снег и отсчёт до Нового года на главной</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="set-newyear" onchange="saveSetting('newyear',this.checked);syncNySettings()">
+          <div class="toggle-slider"></div>
+        </label>
+      </div>
+      <div class="settings-row" id="ny-row-garland">
+        <div class="settings-label">
+          <div class="settings-label-name" id="ny-garland-name">Гирлянда и украшения</div>
+          <div class="settings-label-desc" id="ny-garland-desc">Лампочки сверху и снежные шапки на панелях</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="set-ny_garland" onchange="saveSetting('ny_garland',this.checked)">
+          <div class="toggle-slider"></div>
+        </label>
+      </div>
+      <div class="settings-row" id="ny-row-snow">
+        <div class="settings-label">
+          <div class="settings-label-name" id="ny-snow-name">Снег</div>
+          <div class="settings-label-desc" id="ny-snow-desc">Падающий снег. Выключите, если отвлекает или тормозит</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="set-ny_snow" onchange="saveSetting('ny_snow',this.checked)">
+          <div class="toggle-slider"></div>
+        </label>
+      </div>
+    </div>
+
     <!-- АККАУНТ -->
     <div class="settings-section">
       <div class="settings-title" data-i18n="settings.account_section_title">👤 Аккаунт</div>
@@ -248,6 +283,7 @@ let currentUser = null;
 async function setLang(lang) {
   await CH_I18N.setLang(lang);
   updateLangButtons();
+  applyNyTexts();
   // перерисовываем места, куда текст подставляется через JS (не через data-i18n)
   updateEmojiPreview(currentUser?.emoji || '');
   if (currentUser) renderAccountInfo();
@@ -271,14 +307,62 @@ function saveSetting(key, value) {
 }
 
 function loadSettings() {
-  const defaults = { sounds: true, hints: true, coords: true, animation: true, home3d: true };
+  const defaults = { sounds: true, hints: true, coords: true, animation: true, home3d: true,
+                     newyear: true, ny_garland: true, ny_snow: true };
   for (const [key, def] of Object.entries(defaults)) {
     const stored = localStorage.getItem('ch_' + key);
     const val = stored === null ? def : stored === '1';
     const el = document.getElementById('set-' + key);
     if (el) el.checked = val;
   }
+  syncNySettings();
+  applyNyTexts();
 }
+
+// ── Новый год: тумблеры оформления главной ────────────────────
+// Ключи в localStorage: ch_newyear (всё), ch_ny_garland (гирлянда и шапки), ch_ny_snow (снег).
+// Читает их скрипт «NEW YEAR» на главной; изменения видны после обновления главной.
+const NY_TXT = {
+  ru: { title: '🎄 Новый год',
+        master: ['Новогоднее оформление', 'Гирлянда, снег и отсчёт до Нового года на главной'],
+        garland: ['Гирлянда и украшения', 'Лампочки сверху и снежные шапки на панелях'],
+        snow: ['Снег', 'Падающий снег. Выключите, если отвлекает или тормозит'] },
+  en: { title: '🎄 New Year',
+        master: ['New Year decorations', 'Garland, snow and a countdown to New Year on the home page'],
+        garland: ['Garland and decor', 'Lights at the top and snow caps on the panels'],
+        snow: ['Snow', 'Falling snow. Turn it off if it distracts you or lags'] },
+  de: { title: '🎄 Neujahr',
+        master: ['Neujahrsdekoration', 'Lichterkette, Schnee und Countdown bis Neujahr auf der Startseite'],
+        garland: ['Lichterkette und Deko', 'Lämpchen oben und Schneehauben auf den Panels'],
+        snow: ['Schnee', 'Fallender Schnee. Ausschalten, wenn er stört oder ruckelt'] }
+};
+
+function applyNyTexts() {
+  let l = 'ru';
+  try { l = (CH_I18N.getLang() || 'ru').slice(0, 2); } catch (e) {}
+  const T = NY_TXT[l] || NY_TXT.ru;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('ny-title', T.title);
+  set('ny-master-name', T.master[0]);   set('ny-master-desc', T.master[1]);
+  set('ny-garland-name', T.garland[0]); set('ny-garland-desc', T.garland[1]);
+  set('ny-snow-name', T.snow[0]);       set('ny-snow-desc', T.snow[1]);
+}
+
+function syncNySettings() {
+  const d = new Date(), m = d.getMonth();
+  const season = m === 11 || (m === 0 && d.getDate() <= 14) || /[?&]ny=1(&|$)/.test(location.search);
+  const box = document.getElementById('ny-settings');
+  if (box) box.style.display = season ? '' : 'none';
+  const master = document.getElementById('set-newyear');
+  const on = !master || master.checked;
+  ['garland', 'snow'].forEach(k => {
+    const input = document.getElementById(k === 'snow' ? 'set-ny_snow' : 'set-ny_garland');
+    const row = document.getElementById('ny-row-' + k);
+    if (input) input.disabled = !on;
+    if (row) row.style.opacity = on ? '' : '.45';
+  });
+}
+document.addEventListener('ch-lang-changed', applyNyTexts);
 
 function setBoardTheme(light, dark) {
   localStorage.setItem('ch_board_light', light);
