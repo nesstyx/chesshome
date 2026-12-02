@@ -81,8 +81,10 @@ app.get('/api/puzzles/daily', async (req, res) => {
 app.get('/api/puzzles', async (req, res) => {
   try {
     const { topic, difficulty, limit=20, offset=0 } = req.query;
-    const lim = Math.min(50, parseInt(limit)||20);
-    const off = parseInt(offset)||0;
+    // Зажимаем снизу нулём: отрицательные LIMIT/OFFSET раньше доходили до
+    // Postgres как ошибки и отдавали клиенту 500 вместо 400-подобного поведения.
+    const lim = Math.max(1, Math.min(50, parseInt(limit) || 20));
+    const off = Math.max(0, parseInt(offset) || 0);
 
     let userId = null;
     const ah = getAuthToken(req);

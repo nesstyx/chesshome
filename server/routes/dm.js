@@ -51,7 +51,14 @@ app.get('/api/dm/messages/:partner', authMiddleware, async (req, res) => {
   const me = req.user.username.toLowerCase();
   const partner = req.params.partner.toLowerCase();
   if (me === partner) return res.status(400).json({ error: 'Нельзя переписываться с собой' });
-  const since = req.query.since ? new Date(req.query.since) : null;
+  // since должен быть валидной датой — иначе Invalid Date превращался в
+  // RangeError из toISOString() и 500-ю ошибку вместо аккуратного 400.
+  let since = null;
+  if (req.query.since) {
+    const d = new Date(req.query.since);
+    if (Number.isNaN(d.getTime())) return res.status(400).json({ error: 'Неверный параметр since' });
+    since = d;
+  }
   const r = since
     ? await db("SELECT * FROM dm_messages WHERE ((from_user ILIKE $1 AND to_user ILIKE $2) OR (from_user ILIKE $2 AND to_user ILIKE $1)) AND ts > $3 ORDER BY ts ASC LIMIT 100", [me, partner, since.toISOString()])
     : await db("SELECT * FROM (SELECT * FROM dm_messages WHERE ((from_user ILIKE $1 AND to_user ILIKE $2) OR (from_user ILIKE $2 AND to_user ILIKE $1)) ORDER BY ts DESC LIMIT 100) sub ORDER BY ts ASC", [me, partner]);

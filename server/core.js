@@ -1138,6 +1138,7 @@ Object.assign(module.exports, {
   requireVipGranter,
   sanitizeUser,
   adminSanitizeUser,
+  verifyDeviceCookie,
   getInterclubTeamsInfo,
   computeTeamStandings,
   sanitizeTournament,

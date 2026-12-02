@@ -74,12 +74,21 @@ func TestSafeSecretEqual(t *testing.T) {
 
 func TestGetIPTrustProxyLoopback(t *testing.T) {
 	CurrentConfig = &Config{TrustProxyLoop: true}
-	// nginx на loopback + X-Forwarded-For: берём клиентский (левый) IP.
+	// nginx на loopback + $proxy_add_x_forwarded_for: реальный IP клиента —
+	// ПОСЛЕДНЯЯ запись XFF (её дописал доверенный nginx); записи левее мог
+	// прислать сам клиент — им доверять нельзя.
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "127.0.0.1:44444"
 	req.Header.Set("X-Forwarded-For", "203.0.113.7, 198.51.100.2")
-	if got := GetIP(req); got != "203.0.113.7" {
+	if got := GetIP(req); got != "198.51.100.2" {
 		t.Fatalf("loopback proxy: %q", got)
+	}
+	// Спуфинг одной записью слева больше не работает.
+	reqSpoof := httptest.NewRequest("GET", "/", nil)
+	reqSpoof.RemoteAddr = "127.0.0.1:44444"
+	reqSpoof.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.2")
+	if got := GetIP(reqSpoof); got != "198.51.100.2" {
+		t.Fatalf("loopback spoof: %q", got)
 	}
 	// x-real-ip fallback
 	req2 := httptest.NewRequest("GET", "/", nil)

@@ -37,13 +37,17 @@ app.post('/api/storm/start', authMiddleware, rateLimit(limiterStrict), async (re
   res.json({ runId });
 });
 
-app.get('/api/storm/puzzles', authMiddleware, async (req, res) => {
+app.get('/api/storm/puzzles', authMiddleware, rateLimit(limiterStrict), async (req, res) => {
   try {
     const { runId } = req.query;
     const run = typeof runId === 'string' ? stormRuns.get(runId) : null;
     if (!run || run.userId !== req.user.userId) {
       return res.status(400).json({ error: 'Забег не найден. Начните игру заново.' });
     }
+    // Список задач выдаётся ОДИН раз на забег. Повторный вызов (сетевой ретрай
+    // клиента) получает тот же список; раньше повторный вызов сбрасывал
+    // done/step уже решённых задач — счёт можно было накручивать пере-решением.
+    if (run.puzzleList) return res.json(run.puzzleList);
     const topicsParam = req.query.topics || 'mate1,mate2';
     const topics = topicsParam.split(',').map(t => t.trim()).filter(Boolean).slice(0, 8);
     if (!topics.length) return res.status(400).json({ error: 'Неверные темы' });
@@ -62,6 +66,7 @@ app.get('/api/storm/puzzles', authMiddleware, async (req, res) => {
       });
       return { id: row.id, fen: row.fen, topic: row.topic, difficulty: row.difficulty, movesCount: playerMoves.length };
     });
+    run.puzzleList = puzzles;
     res.json(puzzles);
   } catch(e) { console.error('[Storm puzzles]', e.message); res.status(500).json({ error: 'Ошибка' }); }
 });
@@ -155,10 +160,13 @@ app.post('/api/storm/finish', authMiddleware, rateLimit(limiterStrict), async (r
     const user = await getUser(req.user.username.toLowerCase());
     if (!user) return res.status(404).json({ error: 'Не найден' });
     await db(`INSERT INTO puzzle_storm_runs (id,user_id,username,score,total_attempted,correct,wrong,time_bonus,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [uuidv4(), user.id, user.username, finalScore, finalScore + finalWrong, finalScore, finalWrong, Math.min(600, Number(timeBonus) || 0), Date.now()]);
+    // Атомарный рекорд: GREATEST вместо read-modify-write — параллельные
+    // финиши двух вкладок больше не затирают друг друга (lost update).
     const isBest  = finalScore > (user.storm_best || 0);
-    const newBest = isBest ? finalScore : (user.storm_best || 0);
-    const newRuns = (user.storm_runs || 0) + 1;
-    await db('UPDATE users SET storm_best=$1,storm_runs=$2 WHERE id=$3', [newBest, newRuns, user.id]);
+    const upd = await db('UPDATE users SET storm_best = GREATEST(storm_best, $1), storm_runs = storm_runs + 1 WHERE id = $2 RETURNING storm_best, storm_runs', [finalScore, user.id]);
+    const row = upd.rows[0];
+    const newBest = row ? row.storm_best : (isBest ? finalScore : (user.storm_best || 0));
+    const newRuns = row ? row.storm_runs : (user.storm_runs || 0) + 1;
     user.storm_best = newBest; user.storm_runs = newRuns; cacheUser(user);
     res.json({ ok:true, isBest, newBest, totalRuns:newRuns, score: finalScore, correct: finalScore, wrong: finalWrong });
   } catch(e) { console.error('[Storm finish]',e.message); res.status(500).json({ error: 'Ошибка' }); }

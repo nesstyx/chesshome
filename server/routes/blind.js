@@ -49,14 +49,21 @@ db(`CREATE TABLE IF NOT EXISTS blind_puzzle_stats (
 )`).catch(e => console.error('[Blind] ensure table:', e.message));
 
 // sessionId -> сессия; activeByUser: userId -> sessionId (одна активная на игрока)
+// recentByUser: userId -> { ids: [puzzleId...], at: timestamp } — недавние
+// задачи, чтобы не давать одно и то же дважды подряд. Записи чистятся свипом
+// (раньше это был неочищаемый Map — медленная утечка на каждом игравшем).
 const sessions = new Map();
 const activeByUser = new Map();
 const recentByUser = new Map();
+const RECENT_KEEP_TTL_MS = 24 * 60 * 60 * 1000;
 
 setInterval(() => {
   const now = Date.now();
   for (const [id, s] of sessions) {
     if (now - s.startedAt > SESSION_TTL_MS) { sessions.delete(id); if (activeByUser.get(s.userId) === id) activeByUser.delete(s.userId); }
+  }
+  for (const [uid, rec] of recentByUser) {
+    if (now - rec.at > RECENT_KEEP_TTL_MS) recentByUser.delete(uid);
   }
 }, 5 * 60 * 1000).unref();
 
@@ -138,7 +145,8 @@ module.exports = function register(app) {
         diff ? [diff] : []
       )).rows;
 
-      const recent = recentByUser.get(userId) || [];
+      const recentRec = recentByUser.get(userId) || { ids: [], at: 0 };
+      const recent = recentRec.ids;
       const parsed = rows.map(row => ({ row, sol: parsePuzzleSolution(row.solution), pieces: countPieces(row.fen) }))
         // короткие задачи: 1–2 хода игрока, решение должно быть однозначным по длине
         .filter(c => c.sol.playerMoves.length >= 1 && c.sol.playerMoves.length <= 2);
@@ -158,7 +166,7 @@ module.exports = function register(app) {
       };
       sessions.set(s.id, s);
       activeByUser.set(userId, s.id);
-      recentByUser.set(userId, [row.id, ...recent].slice(0, RECENT_KEEP));
+      recentByUser.set(userId, { ids: [row.id, ...recent].slice(0, RECENT_KEEP), at: Date.now() });
 
       // Решение и название/тему задачи клиенту не отдаём.
       res.json({

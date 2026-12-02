@@ -146,9 +146,19 @@ const userColumns = `id, username, username_low, email, password_hash,
         storm_best, storm_runs`
 
 // ── Кэш пользователей (usersCache в core.js, максимум 100 000 записей)
+// TTL 5 секунд: все мутации пользователя (бан, смена роли) делает Node, и
+// без TTL закэшированная роль admin жила вечно — лишённый прав админ
+// продолжал модерировать blog/news (tokenOnly-роуты читают кэш).
+type userCacheEntry struct {
+	u  *User
+	at int64
+}
+
+const userCacheTTLms = int64(5000)
+
 var (
 	cacheMu    sync.Mutex
-	usersCache = map[string]*User{}
+	usersCache = map[string]*userCacheEntry{}
 	cacheOrder []string
 	cacheMax   = 100000
 )
@@ -164,23 +174,32 @@ func cacheUser(u *User) {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	if _, exists := usersCache[key]; !exists {
-		if len(usersCache) >= cacheMax {
-			// Вытесняем самый старый ключ (Map в JS behaves так же).
-			if len(cacheOrder) > 0 {
-				oldest := cacheOrder[0]
-				cacheOrder = cacheOrder[1:]
+		for len(usersCache) >= cacheMax && len(cacheOrder) > 0 {
+			// Вытесняем самый старый ключ (Map в JS behaves так же);
+			// записи, которых в карте уже нет (cacheDelete), пропускаем.
+			oldest := cacheOrder[0]
+			cacheOrder = cacheOrder[1:]
+			if _, exists := usersCache[oldest]; exists {
 				delete(usersCache, oldest)
 			}
 		}
 		cacheOrder = append(cacheOrder, key)
 	}
-	usersCache[key] = u
+	usersCache[key] = &userCacheEntry{u: u, at: time.Now().UnixMilli()}
 }
 
 func cacheGet(key string) *User {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
-	return usersCache[key]
+	e, ok := usersCache[key]
+	if !ok {
+		return nil
+	}
+	if time.Now().UnixMilli()-e.at > userCacheTTLms {
+		delete(usersCache, key)
+		return nil
+	}
+	return e.u
 }
 
 func cacheDelete(key string) {
@@ -249,6 +268,13 @@ func LogAdminAction(ctx context.Context, admin, action, target string, details a
 			log.Printf("[AdminLog] panic: %v", rec)
 		}
 	}()
+	// Дедлайн на запись журнала: вызовы с context.Background() без таймаута
+	// могли копить горутины при деградации БД.
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	detailStr := ""
 	if details != nil {
 		if b, err := json.Marshal(details); err == nil {

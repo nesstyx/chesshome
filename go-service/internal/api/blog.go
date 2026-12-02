@@ -629,31 +629,29 @@ func (s *API) handleBlogLike(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var existing string
-	hasLike := platform.QueryRow(ctx, `SELECT 1 FROM blog_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID).Scan(&existing) == nil
-
+	// Атомарные инкременты (SET likes = likes + 1) вместо read-modify-write:
+	// параллельные лайки терялись, а повторный лайк того же пользователя
+	// ловил нарушение уникальности и отдавал клиенту 500.
 	if body.Unlike {
-		if hasLike {
-			if _, err := platform.Exec(ctx, `DELETE FROM blog_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID); err != nil {
-				logErr("[Blog] unlike:", err)
-				platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
-				return
-			}
-			likes := p.Likes - 1
-			if likes < 0 {
-				likes = 0
-			}
-			p.Likes = likes
-			_, _ = platform.Exec(ctx, `UPDATE blog_posts SET likes=$2 WHERE id=$1`, p.ID, p.Likes)
+		res, err := platform.Exec(ctx, `DELETE FROM blog_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID)
+		if err != nil {
+			logErr("[Blog] unlike:", err)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
 		}
-	} else if !hasLike {
-		if _, err := platform.Exec(ctx, `INSERT INTO blog_likes (user_id,post_id) VALUES ($1,$2)`, user.ID, p.ID); err != nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			_ = platform.QueryRow(ctx, `UPDATE blog_posts SET likes = GREATEST(likes - 1, 0) WHERE id=$1 RETURNING likes`, p.ID).Scan(&p.Likes)
+		}
+	} else {
+		res, err := platform.Exec(ctx, `INSERT INTO blog_likes (user_id,post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, p.ID)
+		if err != nil {
 			logErr("[Blog] like:", err)
 			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
 		}
-		p.Likes++
-		_, _ = platform.Exec(ctx, `UPDATE blog_posts SET likes=$2 WHERE id=$1`, p.ID, p.Likes)
+		if n, _ := res.RowsAffected(); n > 0 {
+			_ = platform.QueryRow(ctx, `UPDATE blog_posts SET likes = likes + 1 WHERE id=$1 RETURNING likes`, p.ID).Scan(&p.Likes)
+		}
 	}
 	s.Bridge.SyncBlogPost(p.toSyncObject())
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"likes": p.Likes, "liked": !body.Unlike})

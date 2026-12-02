@@ -13,8 +13,18 @@ const {
   findSocketByUsername,
   emitToAdmins,
   FIRST_MOVE_TIMEOUT,
+  liveClock,
   serverChess,
 } = require('../core');
+
+const { publicChallenges } = require('./challenges');
+
+// Предложение ничьей живёт 30 секунд и гаснет после любого хода.
+const DRAW_OFFER_TTL_MS = 30 * 1000;
+// Живой игрок (даже с премувами в пуле) не делает больше этого числа
+// полуходов за окно — всё сверх этого автоматический спам ботами.
+const MOVE_BURST_LIMIT = 40;
+const MOVE_BURST_WINDOW_MS = 10 * 1000;
 
 module.exports = function registerGames(socket) {
   socket.on('rejoin_game', ({ gameId }) => {
@@ -22,7 +32,16 @@ module.exports = function registerGames(socket) {
     const game = activeGames.get(gameId);
     if (!game || (game.white !== socket.username && game.black !== socket.username)) return;
     game._board = serverChess.rebuildBoard(game.moves);
-    socket.emit('rejoin_ack', { gameId, moves: game.moves, turn: game.turn, whiteTime: game.whiteTime, blackTime: game.blackTime, chatMessages: game.chatMessages || [] });
+    // Часы отдаём как серверный liveClock на момент ответа + lastMoveAt/serverAt,
+    // иначе после реконнекта клиент рисует «заледеневшие» значения из прошлого хода.
+    const live = liveClock(game, Date.now());
+    socket.emit('rejoin_ack', {
+      gameId, moves: game.moves, turn: game.turn,
+      whiteTime: live.whiteTime, blackTime: live.blackTime,
+      lastMoveAt: game.lastMoveAt, serverAt: Date.now(),
+      firstMoveDeadline: game.firstMoveDeadline || null,
+      chatMessages: game.chatMessages || [],
+    });
     // Присутствие: этот сокет теперь «сидит» в партии; если игрок числился ушедшим —
     // возвращаем его и говорим сопернику; самому присланному — текущий статус соперника.
     if (!socket._gameIds) socket._gameIds = new Set();
@@ -60,6 +79,18 @@ module.exports = function registerGames(socket) {
     }
     if (game.white !== socket.username && game.black !== socket.username) return;
     const pc = game.white === socket.username ? 'white' : 'black';
+    // Анти-спам: ограничиваем частоту полуходов одного игрока. Премув-цепочки
+    // укладываются в лимит с запасом, а вот бот-флуд ходами серверную шахматную
+    // валидацию больше не может использовать как бесплатный CPU-load.
+    if (!game._moveTimes) game._moveTimes = { white: [], black: [] };
+    const burst = game._moveTimes[pc];
+    const nowBurst = Date.now();
+    burst.push(nowBurst);
+    while (burst.length && nowBurst - burst[0] > MOVE_BURST_WINDOW_MS) burst.shift();
+    if (burst.length > MOVE_BURST_LIMIT) {
+      socket.emit('move_rejected', { gameId, reason: 'rate' });
+      return;
+    }
     if (game.turn !== pc) {
       socket.emit('move_rejected', {
         gameId, reason: 'not-your-turn',
@@ -84,6 +115,8 @@ module.exports = function registerGames(socket) {
       try { const found = serverChess.findMove(game._board, moveObj); game._board = serverChess.applyMove(game._board, found); } catch (e) { console.warn('[make_move] applyMove error:', e); }
     }
     const now = Date.now();
+    // Любой ход гасит предложение ничьей (как на lichess)
+    if (game._drawOffer) game._drawOffer = null;
     // Пока действует дедлайн первого хода (первые два полухода), основное
     // время не списывается и инкремент не начисляется — ровно то, что
     // показывает клиент (часы стартуют со 2-го полного хода).
@@ -216,6 +249,10 @@ module.exports = function registerGames(socket) {
       return socket.emit('error', 'Не так часто — подождите пару секунд');
     }
     socket._lastDrawOfferAt = nowD;
+    // Запоминаем предложение НА СЕРВЕРЕ: раньше accept_draw принимался без
+    // подтверждения того, что соперник вообще предлагал ничью, и любой
+    // участник мог принудительно завершить проигранную партию ничьёй.
+    game._drawOffer = { by: socket.username, at: nowD };
     const opp = game.white === socket.username ? game.black : game.white;
     const os = findSocketByUsername(opp); if (os) os.emit('draw_offered', { gameId, from: socket.username });
   });
@@ -224,6 +261,13 @@ module.exports = function registerGames(socket) {
     if (!socket.username) return;
     const game = activeGames.get(gameId); if (!game) return;
     if (game.white !== socket.username && game.black !== socket.username) return;
+    // Принять можно ТОЛЬКО действующее предложение соперника (см. offer_draw).
+    // Против подделки «согласия» и устаревших предложений.
+    const offer = game._drawOffer;
+    if (!offer || offer.by === socket.username || Date.now() - offer.at > DRAW_OFFER_TTL_MS) {
+      return socket.emit('error', 'Нет действующего предложения ничьей');
+    }
+    game._drawOffer = null;
     // авторитарную точку endGameAuthoritative (см. resign выше).
     await endGameAuthoritative(gameId, game, 'draw', 'agreement');
   });
@@ -288,7 +332,7 @@ module.exports = function registerGames(socket) {
     for (let i = pendingChallenges.length - 1; i >= 0; i--) {
       if (pendingChallenges[i].from === r.white || pendingChallenges[i].from === r.black) { pendingChallenges.splice(i, 1); dropped = true; }
     }
-    if (dropped) io.emit('challenges_update', pendingChallenges.filter(c => Date.now() - c.createdAt < 60000));
+    if (dropped) io.emit('challenges_update', publicChallenges());
     // Цвета меняются: прежние чёрные играют белыми (startGame: challenge.from получает challenge.color).
     startGame({ username: r.white }, { from: r.black, color: 'white', timeControl: r.timeControl, rated: r.rated });
   };

@@ -17,6 +17,7 @@ const {
   findSocketByUsername,
   db,
   emitToAdmins,
+  verifyDeviceCookie,
 } = require('../core');
 
 const moderation = require('../moderation');
@@ -100,7 +101,10 @@ function chatMessageHasBadWords(text) {
       }
     } catch (e) { console.error('[global_chat ban recheck]', e.message); }
 
-    const _devId = parseCookieHeader(socket.handshake.headers.cookie).ch_device_id;
+    // Device-id сверяем по HMAC-подписи (как в HTTP-мидлвари core.js):
+    // раньше сравнивалось сырое значение cookie (id.подпись) со «слепым» id из
+    // device_bans — бан устройства физически не мог сработать.
+    const _devId = verifyDeviceCookie(parseCookieHeader(socket.handshake.headers.cookie).ch_device_id);
     if (!user || user.banned || bannedIPs.has(socketIP) || (_devId && bannedDevices.has(_devId))) {
       socket.emit('banned', { reason: user?.banReason || 'Аккаунт заблокирован' });
       const _all = findSocketByUsername(socket.username);

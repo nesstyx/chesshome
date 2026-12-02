@@ -862,7 +862,7 @@ const chessBoard = (() => {
     lastMove = move;
     playSound(move, prevState);
     checkGameStatus();
-    tickClock();
+    clockAfterRemoteMove();
 
     if (premove && gameMode === 'online') {
       const pm = premove;
@@ -1019,6 +1019,21 @@ const chessBoard = (() => {
     if (opts && opts.autoStart) {
       clockRunning = true;
       clockTickAt = Date.now();
+      clockInterval = setInterval(clockTick_interval, 100);
+    }
+    updateClockDisplay();
+  }
+
+  // Часы после УДАЛЁННОГО хода: сервер уже прислал финальные значения
+  // (с вычетом времени и инкрементом) в opponent_move, поэтому локально
+  // ничего не вычитаем и не начисляем — иначе инкремент соперника
+  // задваивался на каждом его ходу (см. tickClock).
+  function clockAfterRemoteMove() {
+    activeColor = state.turn;
+    clockTickAt = Date.now();
+    if (!clockRunning && state.history && state.history.length >= 2) {
+      clockRunning = true;
+      clearInterval(clockInterval);
       clockInterval = setInterval(clockTick_interval, 100);
     }
     updateClockDisplay();

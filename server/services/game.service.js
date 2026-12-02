@@ -254,6 +254,20 @@ async function recordGame(game, result, reason) {
 
 const RATING_SERVICE_URL = process.env.RATING_SERVICE_URL || 'http://127.0.0.1:8081/api/rating/calculate';
 
+// Локальная формула Эло (K=32) — идентична Go-сервису ratingsystem/ratingCalculate.go
+// и JS-фолбэку ниже; используется, когда рейтинги успели измениться, пока мы
+// держим блокировку (пересчёт от ЗАБЛОКИРОВАННЫХ значений без сети).
+function localElo(wRating, bRating, result) {
+  const K = 32;
+  const expW = 1 / (1 + Math.pow(10, (bRating - wRating) / 400));
+  const sW = result === 'white' ? 1 : result === 'black' ? 0 : 0.5;
+  return {
+    white: Math.round(wRating + K * (sW - expW)),
+    black: Math.round(bRating + K * ((1 - sW) - (1 - expW))),
+  };
+}
+
+
 // Считает новые рейтинги через Go-сервис. Если он недоступен, падаем
 // на прежнюю JS-формулу, чтобы партия не зависла из-за отказа Go.
 async function calcNewRatings(wRating, bRating, result) {
@@ -269,14 +283,7 @@ async function calcNewRatings(wRating, bRating, result) {
     return { white: data.whiteRating, black: data.blackRating };
   } catch (e) {
     console.error('[Rating] Go-сервис недоступен, считаю на JS:', e.message);
-    // Формула Эло с коэффициентом K=32
-    const K = 32;
-    const expW = 1 / (1 + Math.pow(10, (bRating - wRating) / 400));
-    const sW = result === 'white' ? 1 : result === 'black' ? 0 : 0.5;
-    return {
-      white: Math.round(wRating + K * (sW - expW)),
-      black: Math.round(bRating + K * ((1 - sW) - (1 - expW))),
-    };
+    return localElo(wRating, bRating, result);
   }
 }
 
@@ -319,19 +326,30 @@ async function updateStats(white, black, result, rated = true) {
       const rowW = r.rows.find(x => x.username_low === wLow);
       const rowB = r.rows.find(x => x.username_low === bLow);
       if (!rowW || !rowB) return null;
+      // Пока мы считали Эло вне транзакции, рейтинги могли измениться
+      // (параллельный финиш второго турнирного матча того же игрока).
+      // Пересчитываем от ЗАБЛОКИРОВАННЫХ значений локальной формулой (без
+      // сети внутри блокировки) — иначе второй UPDATE затирал первый и
+      // игрок терял только что набранные очки (lost update).
+      let ratingW = newRatingW, ratingB = newRatingB;
+      if (rated && (rowW.rating !== rowW0.rating || rowB.rating !== rowB0.rating)) {
+        const nr = localElo(rowW.rating, rowB.rating, result);
+        ratingW = Math.max(100, nr.white);
+        ratingB = Math.max(100, nr.black);
+      }
       const incW = result === 'white' ? 'games_played = games_played + 1, wins = wins + 1' : result === 'black' ? 'games_played = games_played + 1, losses = losses + 1' : 'games_played = games_played + 1, draws = draws + 1';
       const incB = result === 'white' ? 'games_played = games_played + 1, losses = losses + 1' : result === 'black' ? 'games_played = games_played + 1, wins = wins + 1' : 'games_played = games_played + 1, draws = draws + 1';
       const upd = await client.query(
         `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incW}
            WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
-        rated ? [wLow, newRatingW] : [wLow]
+        rated ? [wLow, ratingW] : [wLow]
       );
       await client.query(
         `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incB}
            WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
-        rated ? [bLow, newRatingB] : [bLow]
+        rated ? [bLow, ratingB] : [bLow]
       );
-      return { wRow: upd.rows[0], ratingW: newRatingW, ratingB: newRatingB };
+      return { wRow: upd.rows[0], ratingW, ratingB };
     });
     // Синхронизируем кэш из фактических значений БД (а не из локальных объектов)
     if (finalW && finalW.wRow) {

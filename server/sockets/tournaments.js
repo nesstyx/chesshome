@@ -10,6 +10,7 @@ const {
   getTournamentStatus,
   findSocketByUsername,
   tryPairTournamentPlayers,
+  liveClock,
 } = require('../core');
 
 module.exports = function registerTournaments(socket) {
@@ -55,13 +56,9 @@ module.exports = function registerTournaments(socket) {
     const color = game.white === socket.username ? 'white' : 'black';
     const opponent = color === 'white' ? game.black : game.white;
     const oppRating = usersCache.get(opponent.toLowerCase())?.rating ?? '?';
-    let rejoinWhiteTime = game.whiteTime, rejoinBlackTime = game.blackTime;
-    if (game.lastMoveAt !== null && rejoinWhiteTime !== undefined) {
-      const elapsedSince = (Date.now() - game.lastMoveAt) / 1000;
-      if (game.turn === 'white') rejoinWhiteTime = Math.max(0, rejoinWhiteTime - elapsedSince);
-      else                       rejoinBlackTime = Math.max(0, rejoinBlackTime - elapsedSince);
-    }
-    socket.emit('game_start', { gameId, color, opponent, opponentRating: oppRating, timeControl: game.timeControl, moves: game.moves, whiteTime: rejoinWhiteTime, blackTime: rejoinBlackTime, lastMoveAt: game.lastMoveAt, chatMessages: game.chatMessages || [], ...(game.tournamentId ? { tournamentId: game.tournamentId, tournamentName: game.tournamentName, isInterclub: !!game.isInterclub, firstMoveDeadline: game.firstMoveDeadline } : {}) });
+    // Часы — через серверный liveClock (защита дедлайна первого хода) + serverAt.
+    const live = liveClock(game, Date.now());
+    socket.emit('game_start', { gameId, color, opponent, opponentRating: oppRating, timeControl: game.timeControl, moves: game.moves, whiteTime: live.whiteTime, blackTime: live.blackTime, lastMoveAt: game.lastMoveAt, serverAt: Date.now(), chatMessages: game.chatMessages || [], ...(game.tournamentId ? { tournamentId: game.tournamentId, tournamentName: game.tournamentName, isInterclub: !!game.isInterclub, firstMoveDeadline: game.firstMoveDeadline } : {}) });
   });
 
   socket.on('tournament_waiting', ({ tournamentId }) => {

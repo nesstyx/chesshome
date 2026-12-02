@@ -18,7 +18,9 @@ const {
   getTournamentStatus,
   verifyToken,
   tryPairTournamentPlayers,
+  liveClock,
   serverChess,
+  verifyDeviceCookie,
 } = require('../core');
 
 const twins = require('../twins');
@@ -42,7 +44,11 @@ module.exports = function registerAuth(socket, socketIP) {
     sessions.set(socket.id, { username: p.username });
     if (isFirstSocket) onlineUsers.add(p.username);
     socket.username = p.username;
-    twins.recordLogin(p.username, socketIP, handshakeCookies.ch_device_id);
+    // Device-id передаём в анти-мультиаккаунт ТОЛЬКО после проверки
+    // HMAC-подписи cookie: раньше уходило сырое значение (id.подпись), которое
+    // не совпадало с меткой устройства из /api/sig и регистрации (слепой id) —
+    // самый сильный сигнал «одно устройство» не срабатывал вовсе.
+    twins.recordLogin(p.username, socketIP, verifyDeviceCookie(handshakeCookies.ch_device_id));
 
     const user = await getUser(p.username.toLowerCase());
     if (user?.banned) { socket.emit('auth_error', 'Аккаунт заблокирован: ' + (user.banReason || 'нарушение правил')); socket.disconnect(); return; }
@@ -75,13 +81,11 @@ module.exports = function registerAuth(socket, socketIP) {
         const color = game.white === p.username ? 'white' : 'black';
         const opponent = color === 'white' ? game.black : game.white;
         const oppRating = usersCache.get(opponent.toLowerCase())?.rating ?? '?';
-        let rejoinWhiteTime = game.whiteTime, rejoinBlackTime = game.blackTime;
-        if (game.lastMoveAt !== null && rejoinWhiteTime !== undefined) {
-          const elapsedSince = (Date.now() - game.lastMoveAt) / 1000;
-          if (game.turn === 'white') rejoinWhiteTime = Math.max(0, rejoinWhiteTime - elapsedSince);
-          else                       rejoinBlackTime = Math.max(0, rejoinBlackTime - elapsedSince);
-        }
-        socket.emit('game_start', { gameId: gId, color, opponent, opponentRating: oppRating, timeControl: game.timeControl, moves: game.moves, whiteTime: rejoinWhiteTime, blackTime: rejoinBlackTime, lastMoveAt: game.lastMoveAt, chatMessages: game.chatMessages || [], ...(game.tournamentId ? { tournamentId: game.tournamentId, tournamentName: game.tournamentName, isInterclub: !!game.isInterclub, firstMoveDeadline: game.firstMoveDeadline } : {}) });
+        // Часы — через серверный liveClock (учитывает защиту дедлайна первого
+        // хода): ручное вычитание elapsed ломалось при берсерке (lastMoveAt
+        // проставляется до первого хода) и не гасилось при firstMoveDeadline.
+        const live = liveClock(game, Date.now());
+        socket.emit('game_start', { gameId: gId, color, opponent, opponentRating: oppRating, timeControl: game.timeControl, moves: game.moves, whiteTime: live.whiteTime, blackTime: live.blackTime, lastMoveAt: game.lastMoveAt, serverAt: Date.now(), chatMessages: game.chatMessages || [], ...(game.tournamentId ? { tournamentId: game.tournamentId, tournamentName: game.tournamentName, isInterclub: !!game.isInterclub, firstMoveDeadline: game.firstMoveDeadline } : {}) });
         if (!game._board) { game._board = serverChess.rebuildBoard(game.moves); }
         break;
       }

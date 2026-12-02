@@ -49,9 +49,14 @@ func cleanIPHeader(v string) string {
 }
 
 // getIP — реальный IP клиента с учётом TRUST_PROXY.
-// loopback-режим: сосед-прокси считается одним доверенным хопом, берём
-// крайний левый (клиентский) адрес из X-Forwarded-For.
-// числовой режим N: N крайних правых записей — прокси, клиент — за ними.
+// loopback-режим: сосед-прокси считается одним доверенным хопом.
+// числовой режим N: N доверенных хопов (TCP-сосед + записи XFF справа).
+// Семантика как у Express (trust proxy = N): клиентская запись XFF находится
+// ровно ЗА N доверенными записями с ПРАВОГО края (nginx с
+// $proxy_add_x_forwarded_for дописывает реальный IP клиента в конец, поэтому
+// при одном nginx клиент — последняя запись). Раньше индекс считался на
+// единицу левее (len-N-1), т.е. сервис доверял на один хоп больше nginx —
+// и атакующий подменял IP одной записью X-Forwarded-For, обходя все лимитеры.
 func GetIP(r *http.Request) string {
 	peer := ""
 	if r.RemoteAddr != "" {
@@ -81,17 +86,23 @@ func GetIP(r *http.Request) string {
 
 	if hops > 0 && xff != "" {
 		parts := strings.Split(xff, ",")
-		// client, proxy1, proxy2 ... — клиент слева; при N доверенных хопах
-		// клиентская запись имеет индекс len-N-1 (если таких записей хватает).
-		idx := len(parts) - hops - 1
-		if idx >= 0 {
-			cand := strings.TrimSpace(parts[idx])
-			if net.ParseIP(cand) != nil {
-				return cand
-			}
+		// client, proxy1, proxy2 ... — при N доверенных хопах клиентская запись
+		// имеет индекс len-N (если таких записей хватает; TCP-сосед — первый из N).
+		idx := len(parts) - hops
+		if idx < 0 {
+			// XFF короче, чем доверенных хопов: отдаём ближайшую к клиенту запись,
+			// которую мог добавить прокси (записей атакующего слева быть не могло).
+			idx = 0
 		}
-		if len(parts) > 0 {
-			cand := strings.TrimSpace(parts[0])
+		cand := strings.TrimSpace(parts[idx])
+		if net.ParseIP(cand) != nil {
+			return cand
+		}
+		// Клиентская позиция занята мусором (некорректный TRUST_PROXY) — не
+		// возвращаем никогда запись левее: спуфинг исключён. Валидируем справа
+		// налево записи, добавленные доверенными прокси.
+		for i := len(parts) - 1; i > idx; i-- {
+			cand := strings.TrimSpace(parts[i])
 			if net.ParseIP(cand) != nil {
 				return cand
 			}

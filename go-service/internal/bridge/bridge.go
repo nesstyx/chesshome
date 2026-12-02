@@ -17,6 +17,7 @@ package bridge
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"sync"
@@ -28,6 +29,8 @@ type Client struct {
 	secret  string
 	http    *http.Client
 	enabled bool
+	// Ограничение числа параллельных горутин доставки автомод-событий.
+	automodSem chan struct{}
 
 	mu       sync.RWMutex
 	online   map[string]bool // username (исходный регистр) -> true
@@ -36,11 +39,12 @@ type Client struct {
 
 func New(nodeURL, secret string) *Client {
 	c := &Client{
-		nodeURL: nodeURL,
-		secret:  secret,
-		http:    &http.Client{Timeout: 3 * time.Second},
-		enabled: secret != "",
-		online:  map[string]bool{},
+		nodeURL:    nodeURL,
+		secret:     secret,
+		http:       &http.Client{Timeout: 3 * time.Second},
+		enabled:    secret != "",
+		online:     map[string]bool{},
+		automodSem: make(chan struct{}, 64),
 	}
 	if !c.enabled {
 		log.Println("[bridge] INTERNAL_BRIDGE_SECRET не задан: presence-мост и синхронизация кэшей Node отключены")
@@ -66,7 +70,12 @@ func (c *Client) post(path string, payload any) bool {
 	if err != nil {
 		return false
 	}
-	defer resp.Body.Close()
+	// Дочитываем тело до конца: невычитанное тело мешает переиспользованию
+	// keep-alive соединения (каждый POST занимал новый коннект).
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 	return resp.StatusCode >= 200 && resp.StatusCode < 300
 }
 
@@ -85,7 +94,10 @@ func (c *Client) fetchPresence() {
 	if err != nil {
 		return
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
@@ -143,9 +155,23 @@ type AutomodEvent struct {
 
 // AutomodRecord — moderation.record(...) на стороне Node. Никогда не
 // блокирует и не ломает запрос (автомод — вспомогательный канал).
+// Отправка асинхронная: раньше зависший Node добавлял до 3 секунд
+// латентности каждому создающему запросу (комментарии/посты). Очередь
+// ограничена — при переполнении события отбрасываются с записью в лог.
 func (c *Client) AutomodRecord(ev AutomodEvent) {
-	if !c.post("/internal/automod/record", ev) {
-		log.Printf("[bridge] automod record не доставлен (%s)", ev.Channel)
+	if !c.enabled {
+		return
+	}
+	select {
+	case c.automodSem <- struct{}{}:
+		go func() {
+			defer func() { <-c.automodSem }()
+			if !c.post("/internal/automod/record", ev) {
+				log.Printf("[bridge] automod record не доставлен (%s)", ev.Channel)
+			}
+		}()
+	default:
+		log.Printf("[bridge] automod record отброшен: очередь полна (%s)", ev.Channel)
 	}
 }
 

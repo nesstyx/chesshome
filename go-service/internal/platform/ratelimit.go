@@ -61,13 +61,24 @@ func (l *RateLimiter) Check(key string) RateResult {
 	}
 
 	e, ok := l.store[key]
-	if !ok || now > e.resetAt {
-		if !ok && len(l.store) >= l.maxEntries {
-			// Вытеснение при переполнении — ДО вставки новой записи.
-			if len(l.order) > 0 {
+	if ok && now > e.resetAt {
+		// Просроченная запись: сбрасываем счётчик НА МЕСТЕ, не пере-добавляя
+		// ключ в order — раньше ключ задваивался в очереди вытеснения, и FIFO
+		// мог выкинуть живой ключ (сброс лимита активному клиенту).
+		e.count = 0
+		e.resetAt = now + l.windowMs
+	}
+	if !ok {
+		if len(l.store) >= l.maxEntries {
+			// Вытеснение при переполнении — ДО вставки новой записи;
+			// записи, которых в карте уже нет (удалены), пропускаем.
+			for len(l.order) > 0 {
 				oldest := l.order[0]
 				l.order = l.order[1:]
-				delete(l.store, oldest)
+				if _, exists := l.store[oldest]; exists {
+					delete(l.store, oldest)
+					break
+				}
 			}
 		}
 		e = &rateEntry{count: 0, resetAt: now + l.windowMs}

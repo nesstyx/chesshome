@@ -36,7 +36,13 @@ app.get('/api/online/users', (req, res) => {
 // QUESTS API (Сезон 2)
 
 
-app.get('/api/challenges', (req, res) => res.json(pendingChallenges.filter(c => Date.now() - c.createdAt < 60000)));
+// socketId — внутренний идентификатор сокета игрока, наружу не отдаётся
+// (валидация личных вызовов теперь серверная, см. sockets/challenges.js).
+app.get('/api/challenges', (req, res) => res.json(
+  pendingChallenges
+    .filter(c => Date.now() - c.createdAt < 60000)
+    .map(c => ({ id: c.id, from: c.from, timeControl: c.timeControl, color: c.color, rated: c.rated, createdAt: c.createdAt }))
+));
 
 app.get('/api/chat', async (req, res) => {
   const limit = parseInt(req.query.limit) || 50;

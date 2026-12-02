@@ -524,25 +524,26 @@ func (s *API) handleNewsLike(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var one string
-	hasLike := platform.QueryRow(ctx, `SELECT 1 FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID).Scan(&one) == nil
-
+	// Атомарные инкременты (SET likes = likes + 1) вместо read-modify-write
+	// по прочитанной строке: параллельные лайки терялись, а повторный лайк
+	// ловил нарушение уникальности (ошибка игнорировалась, счётчик дрейфовал).
 	if body.Unlike {
-		if hasLike {
-			_, _ = platform.Exec(ctx, `DELETE FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID)
-			p.Likes = clampDown(p.Likes - 1)
-			_, _ = platform.Exec(ctx, `UPDATE news_posts SET likes=$2 WHERE id=$1`, p.ID, p.Likes)
+		if res, err := platform.Exec(ctx, `DELETE FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				_ = platform.QueryRow(ctx, `UPDATE news_posts SET likes = GREATEST(likes - 1, 0) WHERE id=$1 RETURNING likes`, p.ID).Scan(&p.Likes)
+			}
 		}
-	} else if !hasLike {
-		_, _ = platform.Exec(ctx, `INSERT INTO news_likes (user_id,post_id) VALUES ($1,$2)`, user.ID, p.ID)
-		p.Likes = clampDown(p.Likes + 1)
-		var dislikeRow string
-		if platform.QueryRow(ctx, `SELECT 1 FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID).Scan(&dislikeRow) == nil {
-			_, _ = platform.Exec(ctx, `DELETE FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID)
-			p.Dislikes = clampDown(p.Dislikes - 1)
-			_, _ = platform.Exec(ctx, `UPDATE news_posts SET dislikes=$2 WHERE id=$1`, p.ID, p.Dislikes)
+	} else {
+		if res, err := platform.Exec(ctx, `INSERT INTO news_likes (user_id,post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, p.ID); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				if res2, err2 := platform.Exec(ctx, `DELETE FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID); err2 == nil {
+					if n2, _ := res2.RowsAffected(); n2 > 0 {
+						_ = platform.QueryRow(ctx, `UPDATE news_posts SET dislikes = GREATEST(dislikes - 1, 0) WHERE id=$1 RETURNING dislikes`, p.ID).Scan(&p.Dislikes)
+					}
+				}
+				_ = platform.QueryRow(ctx, `UPDATE news_posts SET likes = likes + 1 WHERE id=$1 RETURNING likes`, p.ID).Scan(&p.Likes)
+			}
 		}
-		_, _ = platform.Exec(ctx, `UPDATE news_posts SET likes=$2 WHERE id=$1`, p.ID, p.Likes)
 	}
 	s.Bridge.SyncNewsPost(p.toSyncObject())
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"likes": p.Likes, "dislikes": p.Dislikes, "liked": !body.Unlike, "disliked": false})
@@ -577,25 +578,24 @@ func (s *API) handleNewsDislike(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var one string
-	hasDislike := platform.QueryRow(ctx, `SELECT 1 FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID).Scan(&one) == nil
-
+	// Атомарные инкременты — см. комментарий в handleNewsLike.
 	if body.Undislike {
-		if hasDislike {
-			_, _ = platform.Exec(ctx, `DELETE FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID)
-			p.Dislikes = clampDown(p.Dislikes - 1)
-			_, _ = platform.Exec(ctx, `UPDATE news_posts SET dislikes=$2 WHERE id=$1`, p.ID, p.Dislikes)
+		if res, err := platform.Exec(ctx, `DELETE FROM news_dislikes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				_ = platform.QueryRow(ctx, `UPDATE news_posts SET dislikes = GREATEST(dislikes - 1, 0) WHERE id=$1 RETURNING dislikes`, p.ID).Scan(&p.Dislikes)
+			}
 		}
-	} else if !hasDislike {
-		_, _ = platform.Exec(ctx, `INSERT INTO news_dislikes (user_id,post_id) VALUES ($1,$2)`, user.ID, p.ID)
-		p.Dislikes = clampDown(p.Dislikes + 1)
-		var likeRow string
-		if platform.QueryRow(ctx, `SELECT 1 FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID).Scan(&likeRow) == nil {
-			_, _ = platform.Exec(ctx, `DELETE FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID)
-			p.Likes = clampDown(p.Likes - 1)
-			_, _ = platform.Exec(ctx, `UPDATE news_posts SET likes=$2 WHERE id=$1`, p.ID, p.Likes)
+	} else {
+		if res, err := platform.Exec(ctx, `INSERT INTO news_dislikes (user_id,post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, user.ID, p.ID); err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				if res2, err2 := platform.Exec(ctx, `DELETE FROM news_likes WHERE user_id=$1 AND post_id=$2`, user.ID, p.ID); err2 == nil {
+					if n2, _ := res2.RowsAffected(); n2 > 0 {
+						_ = platform.QueryRow(ctx, `UPDATE news_posts SET likes = GREATEST(likes - 1, 0) WHERE id=$1 RETURNING likes`, p.ID).Scan(&p.Likes)
+					}
+				}
+				_ = platform.QueryRow(ctx, `UPDATE news_posts SET dislikes = dislikes + 1 WHERE id=$1 RETURNING dislikes`, p.ID).Scan(&p.Dislikes)
+			}
 		}
-		_, _ = platform.Exec(ctx, `UPDATE news_posts SET dislikes=$2 WHERE id=$1`, p.ID, p.Dislikes)
 	}
 	s.Bridge.SyncNewsPost(p.toSyncObject())
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"likes": p.Likes, "dislikes": p.Dislikes, "liked": false, "disliked": !body.Undislike})

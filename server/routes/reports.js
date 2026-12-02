@@ -20,7 +20,7 @@ app.post('/api/report', authMiddleware, rateLimit(limiterStrict), async (req, re
   
   const target = await getUser((targetUsername || '').toLowerCase());
   if (!target) return res.status(404).json({ error: 'Не найден' });
-  if (targetUsername === req.user.username) return res.status(400).json({ error: 'Нельзя жаловаться на себя' });
+  if (target.username.toLowerCase() === req.user.username.toLowerCase()) return res.status(400).json({ error: 'Нельзя жаловаться на себя' });
 
   // Проверка лимита: 1 жалоба на одного и того же человека в неделю
   const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;

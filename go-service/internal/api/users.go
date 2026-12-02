@@ -129,7 +129,7 @@ func (s *API) handleUserGames(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	rows, err := platform.Query(ctx,
 		`SELECT id, white, black, result, reason, moves, time_control, ended_at, berserk, accuracy, tournament_id, rated
-		 FROM games WHERE white = $1 OR black = $1 ORDER BY ended_at DESC LIMIT $2`, u, pg.Limit)
+		 FROM games WHERE white = $1 OR black = $1 ORDER BY ended_at DESC LIMIT $2 OFFSET $3`, u, pg.Limit, pg.Offset)
 	if err != nil {
 		logErr("[UserGames]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
@@ -273,6 +273,16 @@ func (s *API) handleUserProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Точечный UPDATE вместо полного upsert SaveUser: SaveUser писал ВСЕ поля
+	// из снапшота, и пока шёл запрос, Node мог обновить рейтинг/бан/роль —
+	// сохранение затирало их старыми значениями (межпроцессный lost update).
+	if _, err := platform.Exec(ctx,
+		`UPDATE users SET bio = $1, fshr_rating = $2, fide_rating = $3 WHERE id = $4`,
+		bio, fshr, fide, claims.UserID); err != nil {
+		logErr("[Profile]", err)
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка при сохранении профиля"})
+		return
+	}
 	user, err := auth.GetUser(ctx, auth.Lower(claims.Username))
 	if err != nil || user == nil {
 		platform.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "Пользователь не найден"})
@@ -281,11 +291,7 @@ func (s *API) handleUserProfileUpdate(w http.ResponseWriter, r *http.Request) {
 	user.Bio = bio
 	user.FshrRating = fshr
 	user.FideRating = fide
-	if err := auth.SaveUser(ctx, user); err != nil {
-		logErr("[Profile]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка при сохранении профиля"})
-		return
-	}
+	auth.CacheUserPublic(user)
 
 	var fshrOut any
 	if user.FshrRating != nil {
