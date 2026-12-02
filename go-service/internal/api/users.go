@@ -3,6 +3,7 @@ package api
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -137,18 +138,39 @@ func (s *API) handleUserGames(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, white, black, result, reason string
-		var moves string
+		var id, white, black string
+		var resultN, reasonN sql.NullString
+		var movesRaw []byte // jsonb/text: массив ходов
 		var timeControl *string
 		var endedAt sql.NullInt64
-		var berserk bool
-		var accuracy *float64
+		var berserkRaw []byte  // jsonb/text: {"white":false,"black":false} или NULL/null
+		var accuracyRaw []byte // jsonb/text: null или объект
 		var tournamentID *string
 		var rated sql.NullBool
-		if err := rows.Scan(&id, &white, &black, &result, &reason, &moves, &timeControl, &endedAt, &berserk, &accuracy, &tournamentID, &rated); err != nil {
+		if err := rows.Scan(&id, &white, &black, &resultN, &reasonN, &movesRaw, &timeControl, &endedAt, &berserkRaw, &accuracyRaw, &tournamentID, &rated); err != nil {
 			logErr("[UserGames] scan:", err)
 			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
+		}
+		// berserk: как в Node — отдаём то, что лежит в БД (объект), NULL/null -> null.
+		var berserk any
+		if len(berserkRaw) > 0 {
+			if err := json.Unmarshal(berserkRaw, &berserk); err != nil {
+				berserk = nil
+			}
+		}
+		result, reason := resultN.String, reasonN.String
+		// moves: отдаём настоящим JSON-массивом (как в Node), а не строкой,
+		// иначе фронт считает moves.length по символам.
+		var moves any = json.RawMessage("[]")
+		if len(movesRaw) > 0 && json.Valid(movesRaw) {
+			moves = json.RawMessage(movesRaw)
+		}
+		var acc any
+		if len(accuracyRaw) > 0 {
+			if err := json.Unmarshal(accuracyRaw, &acc); err != nil {
+				acc = nil
+			}
 		}
 		var endedAtVal any
 		if endedAt.Valid {
@@ -157,10 +179,6 @@ func (s *API) handleUserGames(w http.ResponseWriter, r *http.Request) {
 		var tc any
 		if timeControl != nil {
 			tc = *timeControl
-		}
-		var acc any
-		if accuracy != nil {
-			acc = *accuracy
 		}
 		var tid any
 		if tournamentID != nil {
