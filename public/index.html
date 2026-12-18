@@ -11,7 +11,7 @@
   <meta name="description" content="Chess Home — современная шахматная платформа с анализом, редактором и онлайн-игрой">
   <link rel="stylesheet" href="/css/main.css">
 <link rel="icon" type="image/png" href="/img/logo/favicon.png">
-<script src="/js/i18n.js?v=20261121-1"></script>
+<script src="/js/i18n.js?v=20261206-1"></script>
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
     (function(m,e,t,r,i,k,a){
@@ -2018,9 +2018,9 @@
         <h2 data-i18n="home.onboarding_w2_title">Ваши данные под защитой</h2>
         <p data-i18n="home.onboarding_w2_text">Мы ценим вашу приватность и не передаем лишних данных третьим лицам. Рекомендуем ознакомиться с нашими документами, чтобы играть спокойно.</p>
         <div style="display:flex; gap:10px; justify-content:center; margin-top:10px;">
-          <a href="#" onclick="showPage('privacy'); return false;" style="color:var(--accent); font-size:13px; text-decoration:underline;" data-i18n="nav.privacy">Конфиденциальность</a>
+          <a href="/privacy" style="color:var(--accent); font-size:13px; text-decoration:underline;" data-i18n="nav.privacy">Конфиденциальность</a>
           <span style="color:#555">•</span>
-          <a href="#" onclick="showPage('terms'); return false;" style="color:var(--accent); font-size:13px; text-decoration:underline;" data-i18n="nav.terms">Соглашение</a>
+          <a href="/terms" style="color:var(--accent); font-size:13px; text-decoration:underline;" data-i18n="nav.terms">Соглашение</a>
         </div>
       </div>
 
@@ -2120,7 +2120,7 @@
         <p class="hero-subtitle" data-i18n="home.hero_subtitle">
           Chess Home — это шахматная платформа с интеллектуальным анализом Stockfish,
           удобным редактором позиций и онлайн-игрой в реальном времени.
-          Только на русском, только для лучших.
+          Удобно, быстро и на твоём языке.
         </p>
         <div class="hero-chips"><span class="hero-chip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span data-i18n="home.chip_engine">Stockfish в браузере</span></span><span class="hero-chip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg><span data-i18n="home.chip_online">Онлайн-партии</span></span><span class="hero-chip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h3v3a2 2 0 104 0V3h3a1 1 0 011 1v4h-3a2 2 0 100 4h3v4a1 1 0 01-1 1h-4v-3a2 2 0 10-4 0v3H5a1 1 0 01-1-1v-4h3a2 2 0 100-4H4V4a1 1 0 011-1z"/></svg><span data-i18n="home.chip_puzzles">Задачи</span></span><span class="hero-chip"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H4v1a3 3 0 003 3M16 6h4v1a3 3 0 01-3 3M12 13v4M8.5 20h7"/></svg><span data-i18n="home.chip_rating">Рейтинг Эло</span></span></div>
         <div class="hero-actions">
@@ -2235,9 +2235,9 @@
           <p data-i18n="home.feature_rating_desc">Честная система рейтинга. Побеждай, улучшай своё место. Ищи соперников своего уровня.</p>
         </div>
         <div class="feature-card">
-          <span class="feature-icon">🇷🇺</span>
-          <h3 data-i18n="home.feature_russian_title">Полностью на русском</h3>
-          <p data-i18n="home.feature_russian_desc">Первый шахматный сайт, разработанный изначально для русскоязычного сообщества.</p>
+          <span class="feature-icon">🌐</span>
+          <h3 data-i18n="home.feature_russian_title">Много языков</h3>
+          <p data-i18n="home.feature_russian_desc">Интерфейс на русском, английском, немецком и других языках — выбирай свой.</p>
         </div>
       </div>
     </div>
@@ -2548,144 +2548,6 @@
     </div>
   </div>
 
-  <div id="page-privacy" class="page">
-    <div style="padding:40px 24px;max-width:800px;margin:0 auto">
-      <div class="legal-content">
-        <h1>Политика конфиденциальности</h1>
-        <div class="last-updated">Последнее обновление: 13 сентября 2026 года</div>
-
-        <h2>1. Общие положения</h2>
-        <p>Chess Home («мы», «наш», «платформа») уважает конфиденциальность пользователей и обязуется защищать персональные данные. Настоящая Политика конфиденциальности описывает, как мы собираем, используем и защищаем вашу информацию.</p>
-
-        <h2>2. Какие данные мы собираем</h2>
-        <ul>
-          <li><strong>Данные регистрации:</strong> имя пользователя, адрес электронной почты, хэш пароля</li>
-          <li><strong>Игровые данные:</strong> история партий, рейтинг, статистика</li>
-          <li><strong>Технические данные:</strong> IP-адрес, тип браузера, время подключения</li>
-          <li><strong>Аналитические данные (Яндекс Метрика)</strong></li>
-        </ul>
-
-        <h2>3. Как мы используем данные</h2>
-        <p>Собранные данные используются исключительно для:</p>
-        <ul>
-          <li>Предоставления игрового сервиса и ведения рейтинга</li>
-          <li>Обеспечения безопасности аккаунтов</li>
-          <li>Улучшения работы платформы</li>
-          <li>Связи с пользователями по вопросам аккаунта</li>
-        </ul>
-
-        <h2>4. Хранение данных</h2>
-        <p>Пароли хранятся в зашифрованном виде с использованием алгоритма bcrypt. Мы не передаём ваши персональные данные третьим лицам без вашего согласия, за исключением случаев, предусмотренных законодательством.</p>
-
-        <h2>5. Удаление данных</h2>
-        <p>Вы можете запросить удаление своего аккаунта и всех связанных данных, написав в поддержку. Удаление будет произведено в течение 30 дней.</p>
-
-        <h2>6. Файлы cookie</h2>
-        <p>Мы используем только технически необходимые HttpOnly cookies для хранения токена авторизации — они недоступны для JavaScript на странице. Мы не используем рекламные или аналитические cookies.</p>
-
-        <h2>7. Безопасность</h2>
-        <p>Все соединения с сервером осуществляются по зашифрованному протоколу. Мы регулярно проводим аудит безопасности и обновляем защитные меры.</p>
-
-        <h2>8. Контакты</h2>
-        <p>По вопросам конфиденциальности обращайтесь: <a href="mailto:privacy@chesshome.app">privacy@chesshome.app</a></p>
-      </div>
-    </div>
-  </div>
-
-  <div id="page-terms" class="page">
-    <div style="padding:40px 24px;max-width:800px;margin:0 auto">
-      <div class="legal-content">
-        <h1>Пользовательское соглашение</h1>
-        <div class="last-updated">Последнее обновление: 12 июня 2026 года</div>
-
-        <h2>1. Принятие условий</h2>
-        <p>Используя Chess Home, вы соглашаетесь с настоящим Пользовательским соглашением. Если вы не согласны с условиями, пожалуйста, не используйте платформу.</p>
-
-        <h2>2. Регистрация и аккаунт</h2>
-        <ul>
-          <li>Для регистрации необходимо быть не моложе 13 лет</li>
-          <li>Один человек — один аккаунт</li>
-          <li>Вы несёте ответственность за безопасность своего пароля</li>
-          <li>Запрещено передавать аккаунт третьим лицам</li>
-        </ul>
-
-        <h2>3. Правила поведения</h2>
-        <p>На платформе запрещено:</p>
-        <ul>
-          <li>Использование читерских программ или движков во время рейтинговых партий</li>
-          <li>Преднамеренный разрыв соединения для избежания поражения</li>
-          <li>Оскорбления и нецензурные выражения в чате</li>
-          <li>Создание множественных аккаунтов для накрутки рейтинга</li>
-          <li>Спам и флуд в игровом чате</li>
-        </ul>
-
-        <h2>4. Рейтинговая система</h2>
-        <p>Рейтинг рассчитывается по системе Эло. Администрация оставляет за собой право корректировать рейтинг в случае выявления нарушений.</p>
-
-        <h2>5. Санкции за нарушения</h2>
-        <p>При нарушении правил платформа вправе:</p>
-        <ul>
-          <li>Выдать предупреждение</li>
-          <li>Временно заблокировать аккаунт</li>
-          <li>Навсегда заблокировать аккаунт</li>
-          <li>Аннулировать рейтинговые очки</li>
-        </ul>
-
-        <h2>6. Интеллектуальная собственность</h2>
-        <p>Весь контент Chess Home (логотип, дизайн, код) является собственностью платформы. Партии, сыгранные на платформе, могут быть использованы в обезличенном виде для обучения и анализа.</p>
-
-        <h2>7. Изменение условий</h2>
-        <p>Мы оставляем за собой право изменять условия соглашения. О существенных изменениях пользователи будут уведомлены на сайте.</p>
-
-        <h2>8. Контакты</h2>
-        <p>По вопросам соглашения: <a href="mailto:legal@chesshome.app">legal@chesshome.app</a></p>
-      </div>
-    </div>
-  </div>
-
-  <div id="page-about" class="page">
-    <div style="padding:40px 24px;max-width:800px;margin:0 auto">
-      <div class="legal-content">
-        <h1>О Chess Home</h1>
-        <div class="last-updated">Версия 1.0.0 · 2025</div>
-
-        <h2>🏰 Наша миссия</h2>
-        <p>Chess Home создан для русскоязычного шахматного сообщества. Мы хотим сделать шахматы доступными, современными и удобными — без лишних сложностей.</p>
-
-        <h2>⚡ Технологии</h2>
-        <ul>
-          <li><strong>Движок анализа:</strong> Stockfish 16 (WebAssembly)</li>
-          <li><strong>Сервер:</strong> Node.js + Socket.io (реальное время)</li>
-          <li><strong>Рейтинг:</strong> Система Эло</li>
-          <li><strong>Фигуры:</strong> Набор Cburnett (открытая лицензия)</li>
-        </ul>
-
-        <h2>🎮 Возможности</h2>
-        <ul>
-          <li>Полная шахматная логика: рокировка, взятие на проходе, превращение</li>
-          <li>Онлайн-игра через WebSocket в реальном времени</li>
-          <li>Анализ позиций движком Stockfish с глубиной до 25+ ходов</li>
-          <li>Редактор доски с поддержкой FEN</li>
-          <li>Запись партий в формате PGN</li>
-          <li>Рейтинговая система Эло</li>
-          <li>Поиск игроков</li>
-          <li>Настройки цветов доски и интерфейса</li>
-        </ul>
-
-        <h2>🔮 Планы на будущее</h2>
-        <ul>
-          <li>Игра против компьютера (разные уровни)</li>
-          <li>Обучающие курсы и задачи</li>
-          <li>Турниры</li>
-          <li>Мобильное приложение</li>
-          <li>Стриминг партий</li>
-        </ul>
-
-        <h2>📬 Связь</h2>
-        <p>Обратная связь и предложения: <a href="mailto:hello@chesshome.app">hello@chesshome.app</a></p>
-      </div>
-    </div>
-  </div>
   <div id="page-faq" class="page">
     <div class="faq-wrap">
       <div class="faq-hero">
@@ -2787,8 +2649,8 @@
 
       <div class="faq-cta">
         <div class="faq-cta-title">Не нашли ответ?</div>
-        <p>Напишите нам — раздел «О сайте» содержит контакты для связи и предложений.</p>
-        <button class="btn btn-primary" onclick="showPage('about')">Связаться с нами</button>
+        <p>Напишите администрации через страницу «Апелляция» — отвечаем на вопросы, жалобы и предложения.</p>
+        <button class="btn btn-primary" onclick="goToAppealPage()">Связаться с нами</button>
       </div>
     </div>
   </div>
@@ -3052,7 +2914,7 @@
       <div class="form-group" style="text-align:left;">
         <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--text-secondary,#a0a0b0); cursor:pointer; margin-bottom:10px;">
           <input type="checkbox" id="reg-agree-terms" onchange="updateRegisterButtonState()" style="margin-top:2px; flex-shrink:0;">
-          <span>Я согласен с <a href="#" onclick="showPage('privacy'); return false;" style="color:var(--accent);">политикой конфиденциальности</a> и <a href="#" onclick="showPage('terms'); return false;" style="color:var(--accent);">пользовательским соглашением</a> сайта</span>
+          <span>Я согласен с <a href="/privacy" target="_blank" rel="noopener" style="color:var(--accent);">политикой конфиденциальности</a> и <a href="/terms" target="_blank" rel="noopener" style="color:var(--accent);">пользовательским соглашением</a> сайта</span>
         </label>
         <label style="display:flex; align-items:flex-start; gap:8px; font-size:13px; color:var(--text-secondary,#a0a0b0); cursor:pointer;">
           <input type="checkbox" id="reg-agree-fair" onchange="updateRegisterButtonState()" style="margin-top:2px; flex-shrink:0;">
@@ -4751,19 +4613,19 @@ function applyFaqFilters(query) {
     { id: 'lobby',     label: 'Играть',              icon: '⚔️', group: 'Игра', href: '/lobby' },
     { id: 'puzzles',   label: 'Задачи',              icon: '🧩', group: 'Задачи', href: '/puzzles' },
     { id: 'storm',     label: 'Puzzle Storm',        icon: '⚡', group: 'Задачи', href: '/storm', spa: false },
-    { id: 'analysis',  label: 'Анализ партии',       icon: '🔍', group: 'Инструменты', href: '/analysis' },
+    { id: 'analysis',  label: 'Анализ партии',       icon: '🔍', group: 'Инструменты', href: '/analysis', spa: false },
     { id: 'editor',    label: 'Редактор позиций',    icon: '✏️', group: 'Инструменты', href: '/editor' },
     { id: 'tournaments', label: 'Турниры',           icon: '🏆', group: 'Игра', href: '/tournaments', spa: false },
     { id: 'clubs',     label: 'Клубы',                icon: '🛡️', group: 'Сообщество', href: '/clubs', spa: false },
     { id: 'blog',      label: 'Блоги',                icon: '📰', group: 'Сообщество', href: '/blog', spa: false },
     { id: 'forum',     label: 'Форумы',               icon: '💬', group: 'Сообщество', href: '/forum', spa: false },
     { id: 'settings',  label: 'Настройки',            icon: '⚙️', group: 'Аккаунт', href: '/settings', spa: false },
-    { id: 'profile',   label: 'Мой профиль',          icon: '👤', group: 'Аккаунт', href: '/profile' },
+    { id: 'profile',   label: 'Мой профиль',          icon: '👤', group: 'Аккаунт', href: '/profile', spa: false },
     { id: 'appeal',    label: 'Связь с администрацией', icon: '✉️', group: 'Помощь',  href: '/appeal' },
     { id: 'faq',       label: 'Частые вопросы',       icon: '❓', group: 'Помощь' },
-    { id: 'about',     label: 'О сайте',              icon: '🏰', group: 'Помощь' },
-    { id: 'privacy',   label: 'Конфиденциальность',   icon: '🔒', group: 'Помощь' },
-    { id: 'terms',     label: 'Соглашение',           icon: '📜', group: 'Помощь' },
+    { id: 'about',     label: 'О сайте',              icon: '🏰', group: 'Помощь', href: '/about', spa: false },
+    { id: 'privacy',   label: 'Конфиденциальность',   icon: '🔒', group: 'Помощь', href: '/privacy', spa: false },
+    { id: 'terms',     label: 'Соглашение',           icon: '📜', group: 'Помощь', href: '/terms', spa: false },
   ];
 
   let cmdkActiveIndex = 0;

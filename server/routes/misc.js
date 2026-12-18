@@ -17,6 +17,7 @@ const {
 module.exports = function register(app) {
 
 app.get('/api/online',       (req, res) => res.json({ count: onlineUsers.size }));
+app.get('/api/players', (req, res) => res.json({ playercount: onlineUsers.size }));
 
 app.all('/api/ping',         (req, res) => res.status(200).end());
 

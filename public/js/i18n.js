@@ -24,7 +24,7 @@
   const FALLBACK_LANG = 'en';
   // Версия словарей. Меняйте при каждом изменении /locales/*.json:
   // прокси/CDN (DDoS-Guard) и браузер иногда отдают старый файл, а новый URL их обходит.
-  const DICT_VERSION = '20261121-1';
+  const DICT_VERSION = '20261206-1';
 
   function detectLang() {
     try {

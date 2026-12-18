@@ -68,6 +68,7 @@ require('./blind')(app);              // Blind Puzzle
 require('./pages-late')(app);         // HTML-страницы (вторая группа)
 require('./game-page')(app);          // страница партии /game/:gameId
 require('./broadcasts')(app);         // трансляции (только HTML-страницы)
+require('./recap')(app);              // итоги года
 
 // Финальные fallback-маршруты (обязаны быть последними)
 

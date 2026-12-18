@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мой 2026 на ChessHome</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c0a16;--ink:#f6f1e8;--mute:#c3bdd6;--gold:#c9b8ff;--hot:#ff9ec4;--line:#f6f1e81f}
+*{margin:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:500 18px/1.55 Manrope,system-ui,sans-serif}
+canvas#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#state{position:relative;height:100%;display:grid;place-content:center;padding:24px;text-align:center}
+#recap{position:relative;display:flex;height:100%;transition:transform .7s cubic-bezier(.7,0,.15,1);touch-action:pan-y}
+#recap section{flex:0 0 100%;display:flex;overflow-y:auto;padding:90px max(24px,9vw) 90px;}
+.in{margin:auto;width:min(940px,100%);opacity:0;translate:60px 0;transition:opacity .6s .15s,translate .8s .15s}
+.on .in{opacity:1;translate:0}
+.mid{text-align:center}
+h1,h2,.num{font-weight:800;letter-spacing:-.04em;line-height:1}
+h1{font-size:clamp(96px,26vw,300px);background:linear-gradient(100deg,#fff,#c9b8ff,#ff9ec4,#ffc7a1,#8fe3f0,#fff) 0 0/300% 100%;animation:shine 12s linear infinite;-webkit-background-clip:text;background-clip:text;color:transparent}
+@keyframes shine{to{background-position:300% 0}}
+h2{font-size:clamp(26px,4vw,44px);font-weight:300;letter-spacing:-.02em;line-height:1.2}
+.num{font-size:clamp(84px,21vw,240px);font-variant-numeric:tabular-nums;text-shadow:0 10px 60px #000}
+.sub{color:var(--mute);margin-top:18px}.sub b,em{color:var(--gold);font-style:normal}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px;margin:24px 0}.pair .num{font-size:clamp(72px,11vw,150px)}
+.bar{display:flex;gap:4px;height:6px;margin:32px auto 0;max-width:640px}.bar i{width:0;border-radius:6px;transition:width 1.2s .4s}.on .bar i{width:var(--w)}
+.ledger{display:grid;grid-template-columns:repeat(6,1fr);margin-top:28px}
+.ledger div{grid-column:span 2;padding:18px 20px;border-top:1px solid var(--line);min-width:0}
+.ledger span{display:block;color:var(--mute);font-size:14px}
+.ledger b{display:block;font-size:clamp(28px,4.4vw,52px);font-weight:800;letter-spacing:-.04em;line-height:1.15;overflow-wrap:anywhere}
+.ledger div:nth-child(-n+2){grid-column:span 3}
+.ledger div:nth-child(-n+2) b{font-size:clamp(46px,9vw,112px);color:var(--gold)}
+.sum{font-size:clamp(56px,11vw,130px);margin:20px 0 4px;color:var(--gold)}
+input[type=range]{width:100%;accent-color:var(--gold);height:32px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.month{display:grid;grid-template-columns:repeat(30,1fr);gap:3px;margin:18px 0}.month i{height:26px;border-radius:4px;background:var(--line);transition:.3s}.month i.lit{background:linear-gradient(var(--hot),var(--gold));box-shadow:0 0 12px #ff9ec488}
+.btn,button{display:inline-block;font:500 16px Manrope,sans-serif;padding:11px 20px;border-radius:99px;border:1px solid var(--line);background:#0a090899;color:var(--ink);cursor:pointer;text-decoration:none;backdrop-filter:blur(10px)}
+.gold{background:linear-gradient(100deg,#c9b8ff,#ffb6d2);border-color:transparent;color:#171126;font-weight:800}
+.btn:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:3px}
+nav{position:fixed;z-index:2;left:0;right:0;display:flex;justify-content:space-between;padding:20px}
+.side{position:fixed;z-index:2;top:50%;translate:0 -50%;width:68px;height:68px;padding:0;font-size:34px;font-weight:300}
+.side:hover{background:var(--gold);color:#171126}.side:disabled{opacity:0;pointer-events:none}
+#prev{left:20px}#next{right:20px}
+#dots{position:fixed;bottom:26px;left:0;right:0;display:flex;justify-content:center;gap:6px}
+#dots button{width:28px;height:4px;padding:0;border:0;background:var(--line)}#dots button.cur{background:var(--gold)}
+@media(max-width:600px){.side{top:auto;bottom:10px;translate:none;width:48px;height:48px;font-size:26px}.ledger div{padding:12px 6px}.month{gap:1px}}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+<nav style="top:0"><a class="btn" href="/">Домой</a><a class="btn gold" href="https://pay.cloudtips.ru/p/b0c3a0aa" target="_blank" rel="noopener">Поддержать проект</a></nav>
+<div id="state"><h2 id="msg">Собираем твой год…</h2></div>
+<main id="recap" hidden>
+<section><div class="in mid"><h1>2026</h1><h2><em data-t="name"></em>, это был твой год на ChessHome</h2><p class="sub">Жми по краю экрана, чтобы листать</p></div></section>
+<section><div class="in mid"><h2>Ты сыграл партий</h2><div class="num" data-n="games"></div>
+  <div class="bar" aria-hidden="true"><i data-w="wins" style="background:var(--gold)"></i><i data-w="draws" style="background:var(--mute)"></i><i data-w="losses" style="background:var(--hot)"></i></div>
+  <p class="sub">Побед <b data-t="wins"></b>, ничьих <b data-t="draws"></b>, поражений <b data-t="losses"></b></p></div></section>
+<section><div class="in mid"><h2>Чаще всего напротив сидел</h2><div class="num" style="font-size:clamp(48px,12vw,150px);overflow-wrap:anywhere;color:var(--gold)" data-t="rival"></div>
+  <p class="sub">Партий между вами: <b data-t="rivalGames"></b><br>Победы, ничьи, поражения: <b data-t="rivalScore"></b></p></div></section>
+<section><div class="in mid"><h2>Твоих ходов</h2><div class="num" data-n="moves"></div>
+  <p class="sub">Это <b data-t="tons"></b> тонн перенесённого дерева, примерно <b data-t="cats"></b> котов по 4 кг</p></div></section>
+<section><div class="in mid"><h2>А ещё ты много говорил</h2><div class="pair">
+  <div><div class="num" data-n="dms"></div><p class="sub">сообщений в личке</p></div>
+  <div><div class="num" data-n="chat"></div><p class="sub">сообщений в общем чате</p></div></div>
+  <h2>Клубов, где ты состоишь: <em data-t="clubs"></em></h2></div></section>
+<section><div class="in"><h2>Твой 2026 целиком</h2><div class="ledger" id="sum"></div>
+  <button class="gold" id="save" style="margin-top:18px">Сохранить картинкой</button></div></section>
+<section><div class="in mid"><h2>По цене чашки кофе ты можешь содержать ChessHome целый день</h2>
+  <div class="num sum" id="days" aria-live="polite"></div>
+  <div class="month" id="month" aria-hidden="true"></div>
+  <input type="range" id="amount" min="50" max="3110" step="10" value="100" aria-label="Сумма поддержки в рублях">
+  <div class="chips" id="chips"></div>
+  <p class="sub">Месяц работы сайта стоит 3 110 ₽, это около 104 ₽ в день</p>
+  <a class="btn gold" style="margin-top:18px" href="https://pay.cloudtips.ru/p/b0c3a0aa" target="_blank" rel="noopener">Поддержать на <span id="rub"></span></a></div></section>
+</main>
+<div id="ctl" hidden><button class="side" id="prev" aria-label="Назад">‹</button><button class="side" id="next" aria-label="Дальше">›</button><div id="dots"></div></div>
+<script>
+const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s), f=n=>Number(n).toLocaleString('ru-RU');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const DEMO={name:'nesstyx',games:1284,wins:671,draws:118,losses:495,moves:48210,clubs:6,dms:932,chat:2417,rival:{name:'KnightRider',games:87,wins:41,draws:9,losses:37}};
+
+async function load(){
+  if(location.protocol==='file:'||new URLSearchParams(location.search).has('demo')) return DEMO;
+  const r=await fetch('/api/recap/2026',{credentials:'same-origin'});
+  if(!r.ok) throw r.status;
+  return r.json();
+}
+
+function render(d){
+  const rv=d.rival, kg=d.moves*0.04;
+  const v={...d,rival:rv?rv.name:'Пока никого',rivalGames:f(rv?.games||0),
+    rivalScore:rv?`${rv.wins}, ${rv.draws}, ${rv.losses}`:'нет партий',
+    tons:(kg/1000).toLocaleString('ru-RU',{maximumFractionDigits:3}),cats:f(Math.round(kg/4))};
+  all('[data-t]').forEach(e=>e.textContent=v[e.dataset.t]);
+  all('[data-n]').forEach(e=>e.textContent=f(d[e.dataset.n]));
+  all('[data-w]').forEach(e=>e.style.setProperty('--w',(d.games?d[e.dataset.w]/d.games*100:0)+'%'));
+  const rows=[['Партий сыграно',f(d.games)],['Из них побед',f(d.wins)],['Твоих ходов',f(d.moves)],['Тонн дерева',v.tons],['Клубов',f(d.clubs)],['Соперник года',v.rival],['Личных сообщений',f(d.dms)],['В общем чате',f(d.chat)]];
+  rows.forEach(([k,x])=>{const box=document.createElement('div'),s=document.createElement('span'),b=document.createElement('b');s.textContent=k;b.textContent=x;box.append(s,b);$('#sum').append(box)});
+  $('#save').onclick=()=>card(d.name,rows);
+  $('#state').hidden=true; $('#recap').hidden=false;
+  support(); slides(d);
+}
+
+function support(){
+  const day=3110/30, range=$('#amount'), word={one:'день',few:'дня',many:'дней',other:'дня'};
+  for(let i=0;i<30;i++) $('#month').append(document.createElement('i'));
+  const set=a=>{range.value=a;const n=a>=3110?30:Math.floor(a/day*10)/10;
+    $('#days').textContent=n<1?`${Math.floor(a/day*24)} ч`:`${f(n)} ${Number.isInteger(n)?word[new Intl.PluralRules('ru').select(n)]:'дня'}`;
+    $('#rub').textContent=f(a)+' ₽';
+    all('#month i').forEach((e,i)=>e.classList.toggle('lit',i<Math.round(a/day)))};
+  [50,104,500,1000,3110].forEach(a=>{const b=document.createElement('button');b.textContent=f(a)+' ₽';b.onclick=()=>set(a);$('#chips').append(b)});
+  range.oninput=()=>set(+range.value); set(104);
+}
+
+function slides(d){
+  const m=$('#recap'), list=[...m.children]; let cur=0, last=0, start=null;
+  const go=i=>{
+    cur=Math.max(0,Math.min(i,list.length-1));
+    m.style.transform=`translateX(${-cur*100}%)`;
+    list.forEach((s,j)=>{s.classList.toggle('on',j===cur);s.inert=j!==cur});
+    all('#dots button').forEach((b,j)=>b.classList.toggle('cur',j===cur));
+    $('#prev').disabled=!cur; $('#next').disabled=cur===list.length-1;
+    if(!calm) list[cur].querySelectorAll('[data-n]').forEach(e=>{const to=d[e.dataset.n],t0=performance.now();
+      (function step(t){const p=Math.max(0,Math.min((t-t0)/1100,1));e.textContent=f(Math.round(to*(1-(1-p)**3)));if(p<1)requestAnimationFrame(step)})(t0)});
+  };
+  list.forEach((_,i)=>{const b=document.createElement('button');b.setAttribute('aria-label','Слайд '+(i+1));b.onclick=()=>go(i);$('#dots').append(b)});
+  $('#ctl').hidden=false; go(0);
+  $('#prev').onclick=()=>go(cur-1); $('#next').onclick=()=>go(cur+1);
+  // клик мимо содержимого: справа вперёд, слева назад
+  m.addEventListener('click',e=>{const k=e.clientX/innerWidth;if(!e.target.closest('a,button,input,.ledger,.month')&&(k>.7||k<.3))go(cur+(k>.5?1:-1))});
+  addEventListener('keydown',e=>{if(e.target.type==='range')return;if(e.key==='ArrowRight'||e.key===' '&&e.target===document.body)go(cur+1);if(e.key==='ArrowLeft')go(cur-1)});
+  addEventListener('wheel',e=>{const x=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY, s=list[cur];
+    if(e.ctrlKey||Math.abs(x)<8||(x===e.deltaY&&(x>0?s.scrollTop+s.clientHeight<s.scrollHeight-2:s.scrollTop>0)))return;
+    if(Date.now()-last>500){last=Date.now();go(cur+Math.sign(x))}},{passive:true});
+  m.addEventListener('touchstart',e=>start=e.target.type==='range'?null:e.touches[0],{passive:true});
+  m.addEventListener('touchend',e=>{if(!start)return;const t=e.changedTouches[0],dx=t.clientX-start.clientX;
+    if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(t.clientY-start.clientY))go(cur-Math.sign(dx))},{passive:true});
+}
+
+// фон: переливающиеся пятна света, одно тянется за мышью
+(function aurora(){
+  const c=$('#fx'), gl=c.getContext('webgl'); if(!gl) return;
+  const sh=(type,src)=>{const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s};
+  const pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision mediump float;uniform vec2 r,m;uniform float t;
+  float blob(vec2 p,vec2 c,float s){vec2 d=p-c;return exp(-dot(d,d)*s);}
+  void main(){vec2 p=(gl_FragCoord.xy*2.-r)/r.y;float a=r.x/r.y,T=t*.18;
+    vec2 q=p+.25*vec2(sin(p.y*1.7+T*2.),cos(p.x*1.4-T*1.6));
+    vec3 col=vec3(.045,.040,.085);
+    col=mix(col,vec3(.36,.22,.78),blob(q,vec2(-a*.7+.3*sin(T),.5*cos(T*1.3)),1.1));
+    col=mix(col,vec3(.05,.52,.66),blob(q,vec2(a*.75+.3*cos(T*.8),-.55+.3*sin(T*1.1)),1.2));
+    col=mix(col,vec3(.82,.25,.55),blob(q,vec2(a*.55*sin(T*.7),.85+.2*cos(T)),1.4)*.9);
+    col=mix(col,vec3(.95,.52,.36),blob(q,vec2(-a*.35+.4*cos(T*.9),-.95),1.6)*.85);
+    col=mix(col,vec3(.55,.65,1.),blob(q,m,2.6)*.55);
+    col*=1.-.3*blob(p,vec2(0.),1.3);
+    col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5)-.5)/255.;
+    gl_FragColor=vec4(col,1.);}`));
+  gl.linkProgram(pr); if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) return; gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const U=n=>gl.getUniformLocation(pr,n); let tx=.8,ty=-.5,x=.8,y=-.5;
+  addEventListener('pointermove',e=>{tx=(e.clientX*2-innerWidth)/innerHeight;ty=1-e.clientY*2/innerHeight});
+  (function draw(t){
+    const w=Math.round(innerWidth*.75),h=Math.round(innerHeight*.75);
+    if(c.width!==w||c.height!==h){c.width=w;c.height=h;gl.viewport(0,0,w,h)}
+    x+=(tx-x)*.05;y+=(ty-y)*.05;
+    gl.uniform2f(U('r'),w,h);gl.uniform2f(U('m'),x,y);gl.uniform1f(U('t'),calm?0:t/1000);
+    gl.drawArrays(gl.TRIANGLES,0,3); if(!calm) requestAnimationFrame(draw);
+  })(0);
+})();
+
+function card(name,rows){
+  const c=document.createElement('canvas');c.width=1080;c.height=1350;const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,1080,1350);g.addColorStop(0,'#3d2a7a');g.addColorStop(.5,'#141029');g.addColorStop(1,'#0e4a5c');
+  x.fillStyle=g;x.fillRect(0,0,1080,1350);
+  x.fillStyle='#e4dbff';x.font='800 230px Manrope,sans-serif';x.fillText('2026',70,280);
+  x.fillStyle='#f6f1e8';x.font='300 48px Manrope,sans-serif';x.fillText(name+' на ChessHome',80,370,920);
+  rows.forEach(([k,v],i)=>{const cx=i%2?580:80, cy=500+Math.floor(i/2)*200;
+    x.fillStyle='#f6f1e833';x.fillRect(cx,cy,420,2);
+    x.fillStyle='#c3bdd6';x.font='500 32px Manrope,sans-serif';x.fillText(k,cx,cy+50);
+    x.fillStyle='#f6f1e8';x.font='800 76px Manrope,sans-serif';x.fillText(v,cx,cy+135,420)});
+  const a=document.createElement('a');a.download='chesshome-2026.png';a.href=c.toDataURL('image/png');a.click();
+}
+
+load().then(render).catch(s=>$('#msg').textContent=s===401?'Войди в аккаунт, чтобы увидеть свой 2026 год.':'Не получилось загрузить статистику. Обнови страницу чуть позже.');
+</script>
+</body>
+</html>
