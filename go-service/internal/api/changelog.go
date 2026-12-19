@@ -33,7 +33,9 @@ const (
 var changelogEmojis = []string{"👍", "❤️", "🔥", "😂", "🤯"}
 
 // EnsureChangelogSchema — те же CREATE TABLE IF NOT EXISTS, что в changelog.js.
-func EnsureChangelogSchema(ctx context.Context) {
+// Возвращает ошибку: сервис не должен стартовать с отсутствующими таблицами.
+func EnsureChangelogSchema(ctx context.Context) error {
+	var firstErr error
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS changelog_entries (
                    id           TEXT PRIMARY KEY,
@@ -71,8 +73,12 @@ func EnsureChangelogSchema(ctx context.Context) {
 	} {
 		if _, err := platform.Exec(ctx, ddl); err != nil {
 			logErr("[Changelog] schema:", err)
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+	return firstErr
 }
 
 func (s *API) isChangelogOwner(username string) bool {
@@ -251,12 +257,32 @@ func (s *API) handleChangelogList(w http.ResponseWriter, r *http.Request) {
 	viewer := s.viewerName(r)
 	hidden := moderation.CommentExclusions(ctx, s.Auth.Verify(r), "all")
 
-	rows, err := platform.Query(ctx, changelogEntrySelect+" ORDER BY e.published_at DESC, e.created_at DESC LIMIT "+strconv.Itoa(changelogEntriesMax), hidden)
+	// Будущие записи не публикуются: creation позволял publishedAt до 31
+	// дня вперёд, но список не фильтровал их по времени.
+	isOwner := s.isChangelogOwner(s.viewerName(r))
+	listSQL := changelogEntrySelect + " WHERE e.published_at <= $2 ORDER BY e.published_at DESC, e.created_at DESC LIMIT " + strconv.Itoa(changelogEntriesMax)
+	if isOwner {
+		listSQL = changelogEntrySelect + " ORDER BY e.published_at DESC, e.created_at DESC LIMIT " + strconv.Itoa(changelogEntriesMax)
+		rows, err := platform.Query(ctx, listSQL, hidden)
+		if err != nil {
+			logErr("[Changelog]", err)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка сервера"})
+			return
+		}
+		s.scanChangelogRows(w, r, ctx, rows, viewer)
+		return
+	}
+	rows, err := platform.Query(ctx, listSQL, hidden, now().UnixMilli())
 	if err != nil {
 		logErr("[Changelog]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка сервера"})
 		return
 	}
+	s.scanChangelogRows(w, r, ctx, rows, viewer)
+}
+
+// scanChangelogRows — общая часть списка: скан строк + реакции + ответ.
+func (s *API) scanChangelogRows(w http.ResponseWriter, r *http.Request, ctx context.Context, rows *sql.Rows, viewer string) {
 	var list []changelogEntryRow
 	var ids []string
 	for rows.Next() {

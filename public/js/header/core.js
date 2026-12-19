@@ -204,7 +204,7 @@
   }
 
   // ХЕЛПЕРЫ
-  // esc — псевдоним общей escapeHtml из /js/utils.js (2Б, унификация):
+  // esc — псевдоним общей escapeHtml из /js/utils.js:
   // локальная копия с ручными replace удалена. utils.js подключён на всех
   // страницах перед header.js.
   const esc = window.escapeHtml;

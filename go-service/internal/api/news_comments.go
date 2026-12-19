@@ -2,6 +2,11 @@
 package api
 
 import (
+	"bytes"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"context"
 	"database/sql"
 	"io"
@@ -195,9 +200,15 @@ func (s *API) handleNewsCommentCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.isNewsOwner(user.Username) {
 		dayStart := shared.LocalMidnight(now())
 		var todayCount int
-		if err := platform.QueryRow(ctx,
-			`SELECT COUNT(*) AS cnt FROM news_comments WHERE LOWER(author)=$1 AND created_at>=$2 AND deleted=FALSE`,
-			auth.Lower(user.Username), dayStart).Scan(&todayCount); err == nil && todayCount >= 10 {
+		// Удалённые считаются (иначе лимит обходился удалением своих
+		// комментариев), ошибка COUNT не игнорируется (fail-closed).
+		if cntErr := platform.QueryRow(ctx,
+			`SELECT COUNT(*) AS cnt FROM news_comments WHERE LOWER(author)=$1 AND created_at>=$2`,
+			auth.Lower(user.Username), dayStart).Scan(&todayCount); cntErr != nil {
+			logErr("[NewsComments] daily limit:", cntErr)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
+		} else if todayCount >= 10 {
 			platform.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Можно оставить не более 10 комментариев в день. Возвращайтесь завтра!"})
 			return
 		}
@@ -375,6 +386,22 @@ func (s *API) handleUpload(w http.ResponseWriter, r *http.Request) {
 		// честных деклараций; здесь содержимое не совпало.
 		platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Файл не является изображением"})
 		return
+	}
+
+	// F-44: декодируем ЗАГОЛОВОК изображения — маленький файл с гигантскими
+	// размерами (decompression bomb) дорог для браузера; ограничиваем пиксели.
+	// webp stdlib-декодера нет — для него действует только лимит байтов выше.
+	if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".gif" {
+		cfgImg, _, derr := image.DecodeConfig(bytes.NewReader(buf))
+		if derr != nil {
+			platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Файл не является корректным изображением"})
+			return
+		}
+		const maxPixels = 40_000_000 // 40 Мп
+		if cfgImg.Width <= 0 || cfgImg.Height <= 0 || int64(cfgImg.Width)*int64(cfgImg.Height) > maxPixels {
+			platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Слишком большие размеры изображения"})
+			return
+		}
 	}
 
 	uploadsDir := filepath.Join(s.Cfg.PublicDir, "uploads")

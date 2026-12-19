@@ -582,7 +582,7 @@ function mskInputValueToUtcIso(inputValue) {
   // UTC-момент независимо от таймзоны сервера/браузера.
   return new Date(inputValue + ':00+03:00').toISOString();
 }
-// formatMskDateTime — глобальная, из /js/utils.js (2Г, унификация)
+// formatMskDateTime — глобальная, из /js/utils.js
 
 // ── INIT ──
 async function init() {

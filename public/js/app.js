@@ -1,10 +1,10 @@
-// ══════════════════════════════════════════════════════════════
+//
 //  Chess Home — Главный файл приложения
-// ══════════════════════════════════════════════════════════════
+//
 
 // HTTP-клиент (apiGet/apiPost/parseApiResponse) и фильтр чата
 // (MAT_WORDS/SPAM_WORDS/normalizeWord/normalize/containsBadWords)
-// вынесены в общие модули /js/api.js и /js/utils.js (2А, 2В — унификация):
+// вынесены в общие модули /js/api.js и /js/utils.js:
 // index.html подключает их до app.js, глобальные имена доступны и здесь.
 
 let socket = null;
@@ -43,7 +43,7 @@ const STREAMERS = ['VLAD', 'Solo', 'aaa', 'GGbers'];
 // фильтр казался слишком строгим. Настоящие ругательства остаются
 // под запретом.
 // ФИЛЬТР ЧАТА (MAT_WORDS/SPAM_WORDS/normalizeWord/normalize/
-// containsBadWords) вынесен в /js/utils.js (2В, унификация) —
+// containsBadWords) вынесен в /js/utils.js —
 // единая реализация работает и в лобби, и в клубах.
 
 // ─── ROUTER ───────────────────────────────────────────────────
@@ -81,7 +81,7 @@ function showPage(name) {
 }
 
 // ─── API ──────────────────────────────────────────────────────
-// apiGet/apiPost/parseApiResponse вынесены в /js/api.js (2А, унификация):
+// apiGet/apiPost/parseApiResponse вынесены в /js/api.js:
 // единый HTTP-клиент для SPA и всех standalone-страниц.
 
 // ─── TOAST ────────────────────────────────────────────────────
@@ -251,9 +251,18 @@ function connectSocket() {
       startGameUI(data);
     }
   });
-  socket.on('opponent_move', (data) => chessBoard.applyOpponentMove(data.move, data.whiteTime, data.blackTime));
-  socket.on('move_confirmed', (data) => chessBoard.syncClockFromServer(data.whiteTime, data.blackTime));
+  // F-124: события применяем только к своей активной партии — иначе при
+  // реджойне/переключении чужие события меняли чужую доску.
+  socket.on('opponent_move', (data) => {
+    if (!data || data.gameId !== chessBoard.gameId) return;
+    chessBoard.applyOpponentMove(data.move, data.whiteTime, data.blackTime);
+  });
+  socket.on('move_confirmed', (data) => {
+    if (!data || data.gameId !== chessBoard.gameId) return;
+    chessBoard.syncClockFromServer(data.whiteTime, data.blackTime);
+  });
   socket.on('move_rejected', (data) => {
+    if (!data || (data.gameId && data.gameId !== chessBoard.gameId)) return;
     const reasons = {
       'not-your-turn': 'Ход не принят: рассинхронизация с сервером',
       'illegal-move':  'Ход не принят: незаконный ход',
@@ -292,7 +301,10 @@ function connectSocket() {
   socket.on('draw_offered', ({ from }) => {
     if (confirm(from + ' предлагает ничью. Принять?')) socket.emit('accept_draw', { gameId: chessBoard.gameId });
   });
-  socket.on('game_chat', ({ from, message }) => appendChatMsg(from, message, false));
+  socket.on('game_chat', ({ gameId, from, message }) => {
+    if (gameId && gameId !== chessBoard.gameId) return; // F-124
+    appendChatMsg(from, message, false);
+  });
 
   // ── Реджойн: восстанавливаем чат после перезагрузки страницы ──
   socket.on('rejoin_ack', (data) => {
@@ -1597,7 +1609,7 @@ function applySettings() {
 //  Emoji picker (настройки)
 // ──────────────────────────────────────────────────────────────
 
-// Массив EMOJIS вынесен в общий /js/emojis.js (4.2); в index.html он
+// Массив EMOJIS вынесен в общий /js/emojis.js; в index.html он
 
 function openEmojiPicker() {
   const grid = document.getElementById('emoji-grid');
@@ -2216,7 +2228,7 @@ async function renderOnlineUsersList() {
   }
 }
 
-// ─── QUESTS: мёртвые слушатели УДАЛЕНЫ (3.2) ─────────────────
+// ─── QUESTS: мёртвые слушатели УДАЛЕНЫ ─────────────────
 // Обработчики #quests-prev-page, #quests-next-page, #quests-claim-btn
 // слушали элементы, которых нет в index.html, и ссылались на
 // неопределённые loadQuests/claimQuest. Сами переменные блока
@@ -2374,9 +2386,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     fetchOnline();
   }, 10000);
 });
-// ══════════════════════════════════════════════════════════════
+//
 //  PUZZLE MODULE
-// ══════════════════════════════════════════════════════════════
+//
 
 const PUZZLE_PIECE_IMG = {
   wk:'wK',wq:'wQ',wr:'wR',wb:'wB',wn:'wN',wp:'wP',

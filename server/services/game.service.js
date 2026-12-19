@@ -175,16 +175,46 @@ async function endGameAuthoritative(gameId, game, result, reason) {
   if (game._finishing) return;
   game._finishing = true;
   if (!activeGames.has(gameId) && !tournamentGames.has(gameId)) return; // уже завершена
+  const isTournament = !!game.tournamentId;
+  try {
+    if (isTournament) {
+      const t = tournamentService.tournaments.find(t => t.id === game.tournamentId);
+      if (t) await tournamentService.finishTournamentGame(t, game, result, reason);
+    } else if (hasFullMove(game)) {
+      // Запись партии и обновление статистики — атомарно: сбой между двумя
+      // отдельными операциями оставлял партию в истории без изменения
+      // рейтинга. ON CONFLICT DO NOTHING + RETURNING защищает от двойной
+      // обработки финиша (повтор не инкрементирует статистику повторно).
+      const wLow = String(game.white).toLowerCase(), bLow = String(game.black).toLowerCase();
+      if (wLow !== bLow) {
+        await withTransaction(async (client) => {
+          const inserted = await client.query(
+            `INSERT INTO games (id, white, black, result, reason, moves, time_control, ended_at, berserk, accuracy, tournament_id, rated)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+             ON CONFLICT (id) DO NOTHING
+             RETURNING id`,
+            [game.id, game.white, game.black, result, reason,
+             JSON.stringify(game.moves || []), game.timeControl || null,
+             Date.now(), JSON.stringify(game.berserk || null),
+             JSON.stringify(game.accuracy || null), game.tournamentId || null,
+             game.rated !== false]
+          );
+          if (inserted.rowCount === 0) return; // уже записана — статистику не трогаем
+          await updateStatsTx(client, wLow, bLow, result, game.rated !== false, game);
+        });
+      }
+    }
+  } catch (err) {
+    // Флаг _finishing остаётся: повторная попытка не должна задвоить финал.
+    // Партия ещё в картах — рестарт/повторное событие сможет завершить её
+    // корректно, а не потерять результат молча.
+    console.error('[Game persistence]', err);
+    game._finishing = false;
+    return;
+  }
+  // Из памяти удаляем ТОЛЬКО после успешного сохранения в БД.
   activeGames.delete(gameId);
   tournamentGames.delete(gameId);
-  const isTournament = !!game.tournamentId;
-  if (isTournament) {
-    const t = tournamentService.tournaments.find(t => t.id === game.tournamentId);
-    if (t) await tournamentService.finishTournamentGame(t, game, result, reason);
-  } else if (hasFullMove(game)) {
-    await recordGame(game, result, reason);
-    await updateStats(game.white, game.black, result, game.rated !== false);
-  }
   const canRematch = !isTournament && hasFullMove(game);
   if (canRematch) {
     rematchPool.set(gameId, {
@@ -288,77 +318,82 @@ async function calcNewRatings(wRating, bRating, result) {
 }
 
 
-async function updateStats(white, black, result, rated = true) {
-  // Статистика обновляется атомарно: транзакция + SELECT ... FOR UPDATE
-  // блокирует строки обоих игроков, инкременты выполняются одним
-  // атомарным UPDATE, и кэш синхронизируется из фактических значений БД.
+// Обновление статистики внутри открытой транзакции (см. endGameAuthoritative):
+// SELECT ... FOR UPDATE блокирует строки обоих игроков, инкременты — одним
+// атомарным UPDATE, кэш синхронизируется из фактических значений БД.
+// Ratings-история (для графика в профиле) пишется в той же транзакции.
+async function updateStatsTx(client, wLow, bLow, result, rated, game) {
   const core = require('../core');
-  const wLow = white.toLowerCase(), bLow = black.toLowerCase();
-  if (wLow === bLow) return; // сам с собой — не бывает, но защита от деления на ноль в Elo
-  try {
-    // Go-сервису, таймаут 2с) вынесен ДО withTransaction. Раньше он выполнялся
-    // внутри открытой транзакции при удержании FOR UPDATE на строках ОБОИХ
-    // игроков — недоступный/медленный Go-сервис растягивал блокировку на
-    // секунды, стопоря все партии с участием этих игроков и провоцируя
-    // каскадные таймауты. Читаем рейтинги отдельным запросом, считаем Elo,
-    // и только потом открываем короткую атомарную транзакцию.
-    let newRatingW, newRatingB;
-    if (rated) {
-      const curUsers = await db(
-        `SELECT username_low, rating FROM users WHERE username_low IN ($1, $2)`,
-        [wLow, bLow]
-      );
-      const rowW0 = curUsers.rows.find(x => x.username_low === wLow);
-      const rowB0 = curUsers.rows.find(x => x.username_low === bLow);
-      if (!rowW0 || !rowB0) return;
-      const nr = await calcNewRatings(rowW0.rating, rowB0.rating, result);
-      newRatingW = Math.max(100, nr.white);
-      newRatingB = Math.max(100, nr.black);
+  // Рейтинги для расчёта читаем внутри транзакции — уже консистентные.
+  let newRatingW, newRatingB;
+  let ratingW0, ratingB0;
+  if (rated) {
+    const cur = await client.query(
+      `SELECT username_low, rating FROM users WHERE username_low IN ($1, $2)`,
+      [wLow, bLow]
+    );
+    const rowW0 = cur.rows.find(x => x.username_low === wLow);
+    const rowB0 = cur.rows.find(x => x.username_low === bLow);
+    if (!rowW0 || !rowB0) return;
+    ratingW0 = rowW0.rating; ratingB0 = rowB0.rating;
+    const nr = await localElo(ratingW0, ratingB0, result);
+    newRatingW = Math.max(100, nr.white);
+    newRatingB = Math.max(100, nr.black);
+  }
+  const r = await client.query(
+    `SELECT id, username, username_low, rating, games_played, wins, losses, draws
+       FROM users WHERE username_low IN ($1, $2) ORDER BY username_low FOR UPDATE`,
+    [wLow, bLow]
+  );
+  if (r.rows.length < 2) return;
+  const rowW = r.rows.find(x => x.username_low === wLow);
+  const rowB = r.rows.find(x => x.username_low === bLow);
+  if (!rowW || !rowB) return;
+  const incW = result === 'white' ? 'games_played = games_played + 1, wins = wins + 1' : result === 'black' ? 'games_played = games_played + 1, losses = losses + 1' : 'games_played = games_played + 1, draws = draws + 1';
+  const incB = result === 'white' ? 'games_played = games_played + 1, losses = losses + 1' : result === 'black' ? 'games_played = games_played + 1, wins = wins + 1' : 'games_played = games_played + 1, draws = draws + 1';
+  const upd = await client.query(
+    `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incW}
+       WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
+    rated ? [wLow, newRatingW] : [wLow]
+  );
+  const updB = await client.query(
+    `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incB}
+       WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
+    rated ? [bLow, newRatingB] : [bLow]
+  );
+  // Реальные рейтинги до/после — для графика истории в профиле (F-23).
+  if (rated && game && game.id) {
+    await client.query(
+      `UPDATE games SET white_rating_before = $2, black_rating_before = $3,
+              white_rating_after = $4, black_rating_after = $5
+         WHERE id = $1 AND white_rating_before IS NULL`,
+      [game.id,
+       ratingW0 ?? rowW.rating, ratingB0 ?? rowB.rating,
+       upd.rows[0]?.rating ?? newRatingW, updB.rows[0]?.rating ?? newRatingB]
+    );
+  }
+  // Синхронизируем кэш из фактических значений БД (а не из локальных объектов)
+  const sync = async (low, row) => {
+    if (!row) return;
+    const u = await core.getUser(low);
+    if (u) {
+      Object.assign(u, { rating: row.rating, gamesPlayed: row.games_played, wins: row.wins, losses: row.losses, draws: row.draws });
+      core.cacheUser(u);
     }
+  };
+  await sync(wLow, upd.rows[0]);
+  await sync(bLow, updB.rows[0]);
+}
 
-    const finalW = await withTransaction(async (client) => {
-      const r = await client.query(
-        `SELECT id, username, username_low, rating, games_played, wins, losses, draws
-           FROM users WHERE username_low IN ($1, $2) ORDER BY username_low FOR UPDATE`,
-        [wLow, bLow]
-      );
-      if (r.rows.length < 2) return null;
-      const rowW = r.rows.find(x => x.username_low === wLow);
-      const rowB = r.rows.find(x => x.username_low === bLow);
-      if (!rowW || !rowB) return null;
-      // Пока мы считали Эло вне транзакции, рейтинги могли измениться
-      // (параллельный финиш второго турнирного матча того же игрока).
-      // Пересчитываем от ЗАБЛОКИРОВАННЫХ значений локальной формулой (без
-      // сети внутри блокировки) — иначе второй UPDATE затирал первый и
-      // игрок терял только что набранные очки (lost update).
-      let ratingW = newRatingW, ratingB = newRatingB;
-      if (rated && (rowW.rating !== rowW0.rating || rowB.rating !== rowB0.rating)) {
-        const nr = localElo(rowW.rating, rowB.rating, result);
-        ratingW = Math.max(100, nr.white);
-        ratingB = Math.max(100, nr.black);
-      }
-      const incW = result === 'white' ? 'games_played = games_played + 1, wins = wins + 1' : result === 'black' ? 'games_played = games_played + 1, losses = losses + 1' : 'games_played = games_played + 1, draws = draws + 1';
-      const incB = result === 'white' ? 'games_played = games_played + 1, losses = losses + 1' : result === 'black' ? 'games_played = games_played + 1, wins = wins + 1' : 'games_played = games_played + 1, draws = draws + 1';
-      const upd = await client.query(
-        `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incW}
-           WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
-        rated ? [wLow, ratingW] : [wLow]
-      );
-      await client.query(
-        `UPDATE users SET ${rated ? 'rating = $2,' : ''} ${incB}
-           WHERE username_low = $1 RETURNING rating, games_played, wins, losses, draws`,
-        rated ? [bLow, ratingB] : [bLow]
-      );
-      return { wRow: upd.rows[0], ratingW, ratingB };
+// Обёртка для турнирного сервиса (finishTournamentGame): отдельная транзакция
+// на статистику, когда запись партии уже выполнена.
+async function updateStats(white, black, result, rated = true) {
+  const wLow = String(white).toLowerCase(), bLow = String(black).toLowerCase();
+  if (wLow === bLow) return;
+  try {
+    await withTransaction(async (client) => {
+      await updateStatsTx(client, wLow, bLow, result, rated, null);
     });
-    // Синхронизируем кэш из фактических значений БД (а не из локальных объектов)
-    if (finalW && finalW.wRow) {
-      const w = await core.getUser(wLow);
-      const b = await core.getUser(bLow);
-      if (w) { Object.assign(w, { rating: finalW.wRow.rating, gamesPlayed: finalW.wRow.games_played, wins: finalW.wRow.wins, losses: finalW.wRow.losses, draws: finalW.wRow.draws }); core.cacheUser(w); }
-      if (b) { const r2 = await db('SELECT rating, games_played, wins, losses, draws FROM users WHERE username_low = $1', [bLow]);
-        if (r2.rows[0]) Object.assign(b, { rating: r2.rows[0].rating, gamesPlayed: r2.rows[0].games_played, wins: r2.rows[0].wins, losses: r2.rows[0].losses, draws: r2.rows[0].draws }); core.cacheUser(b); }
-    }
   } catch (e) {
     console.error('[updateStats]', e.message);
   }
@@ -395,13 +430,28 @@ function startGame(acceptorSocket, challenge) {
     _board: serverChess.startBoard(), rated,
   };
   activeGames.set(gameId, game);
-  markUserInGame(white, gameId); markUserInGame(black, gameId);
   const wR = core.usersCache.get(white.toLowerCase())?.rating ?? '?';
   const bR = core.usersCache.get(black.toLowerCase())?.rating ?? '?';
-  const ws = core.findSocketByUsername(white); const bs = core.findSocketByUsername(black);
+  // F-96: gameId помечаем только на сокетах, которым реально ушёл
+  // game_start (findSocketByUsername — fanout на все сокеты юзера; раньше
+  // blanket markUserInGame цеплял gameId и к DM-сокету шапки, который о
+  // партии не знает — игрок никогда не становился «away»).
+  const markSockets = (username) => {
+    const ids = core.usernameToSocketId.get(String(username).toLowerCase());
+    if (!ids) return;
+    for (const sid of ids) {
+      const sock = core.io.sockets.sockets.get(sid);
+      if (sock) { if (!sock._gameIds) sock._gameIds = new Set(); sock._gameIds.add(gameId); }
+    }
+  };
   const startPayload = { gameId, timeControl: game.timeControl, rated, serverAt: Date.now(), lastMoveAt: game.lastMoveAt, firstMoveDeadline: game.firstMoveDeadline, whiteTime: game.whiteTime, blackTime: game.blackTime };
+  const ws = core.findSocketByUsername(white), bs = core.findSocketByUsername(black);
   if (ws) ws.emit('game_start', { ...startPayload, color: 'white', opponent: black, opponentRating: bR });
   if (bs) bs.emit('game_start', { ...startPayload, color: 'black', opponent: white, opponentRating: wR });
+  // _gameIds ставим только если сокеты вообще есть (emit выше был fanout);
+  // при полном отсутствии сокетов игрок корректно числится вне партии.
+  if (core.usernameToSocketId.has(String(white).toLowerCase())) markSockets(white);
+  if (core.usernameToSocketId.has(String(black).toLowerCase())) markSockets(black);
   sendHeadToHead(game);
 }
 
@@ -629,6 +679,7 @@ Object.assign(module.exports, {
   recordGame,
   calcNewRatings,
   updateStats,
+  updateStatsTx,
   startGame,
   rematchPool,
   REMATCH_OFFER_TTL,

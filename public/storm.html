@@ -5,7 +5,7 @@
 <script src="/js/api.js"></script>
   <!-- 2Д: общий шахматный движок (на chess.js) — вся логика позиции,
        легальных ходов и применения хода теперь отсюда -->
-  <script src="/js/vendor/chess.js"></script>
+  <script src="/public/js/vendor/chess.js"></script>
   <script src="/js/chess-engine.js"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -710,7 +710,7 @@
 
   const storm = {
     puzzles:[], idx:0, score:0, correct:0, wrong:0, streak:0,
-    timeBonus:0, timeLeft:STORM_DURATION, running:false, _timer:null,
+    timeBonus:0, timeLeft:STORM_DURATION, deadline:0, running:false, _timer:null,
     currentPuzzle:null, state:null, board:null, playerSide:'w',
     flipped:false, legalDests:{},
     selected:null, playerMoves:[], autoMoves:[], moveStep:0, autoPlaying:false,
@@ -722,7 +722,7 @@
   // ── Auth check ─────────────────────────────────────────────
   // Токен — в HttpOnly-cookie ch_token, её JS прочитать не может (и не должен).
   // Она уезжает сама с запросом, так что заголовок Authorization не нужен —
-  // /api/me проверит куку на сервере. apiGet — из /js/api.js (2А).
+  // /api/me проверит куку на сервере. apiGet — из /js/api.js.
   async function initAuth() {
     try {
       currentUser = await apiGet('/me');
@@ -756,20 +756,22 @@
   }
 
   // ── API ────────────────────────────────────────────────────
-  // apiGet/apiPost — глобальные, из /js/api.js (2А, унификация)
+  // apiGet/apiPost — глобальные, из /js/api.js
 
-  // ════════════════════════════════════════════════════════════
-  //  GAME ENGINE
-  // ════════════════════════════════════════════════════════════
+  // GAME ENGINE
 
   async function stormStart() {
     if (!currentUser) {
-      // Гостям разрешаем играть без сохранения
+      // Гостевой забег неиграбелен: /storm/puzzles требует авторизацию и
+      // runId. Предлагаем вход вместо молчаливой «Ошибки загрузки задач».
+      if (window.CH && CH.openAuthModal) CH.openAuthModal('login');
+      else location.href = '/login';
+      return;
     }
     showScreen('game');
     Object.assign(storm, {
       puzzles:[], idx:0, score:0, correct:0, wrong:0, streak:0,
-      timeBonus:0, timeLeft:STORM_DURATION, running:false,
+      timeBonus:0, timeLeft:STORM_DURATION, deadline:0, running:false,
       selected:null, moveStep:0, autoPlaying:false, runId:null, checking:false,
     });
     clearInterval(storm._timer);
@@ -795,6 +797,11 @@
 
     loadPuzzle();
     storm.running = true;
+    // F-34: дедлайн вместо накопительного декремента — setInterval в фоновой
+    // вкладке тикает редко, декремент timeLeft -= 0.25 отставал от реального
+    // времени и растягивал забег.
+    storm._startedAt = performance.now();
+    storm.deadline = storm._startedAt + STORM_DURATION * 1000;
     storm._timer  = setInterval(tick, 250);
   }
 
@@ -857,7 +864,8 @@
 
   function tick() {
     if (!storm.running) return;
-    storm.timeLeft = Math.max(0, storm.timeLeft - 0.25);
+    // F-34: остаток всегда вычисляется от дедлайна — фон/троттлинг не искажают.
+    storm.timeLeft = Math.max(0, (storm.deadline - performance.now()) / 1000);
     updateTimer();
     if (storm.timeLeft <= 0) stormFinish();
   }
@@ -886,8 +894,9 @@
     storm.board         = st.board;
     storm.playerSide    = st.turn;
     // Первый ход — за стороной из FEN (она же — сторона игрока).
-    // FEN-сторона = сторона игрока → переворачиваем если FEN говорит что ходят чёрные
-    storm.flipped = st.turn === 'w';
+    // F-142: визуальная сетка строится с a8 в левом верхнем углу (вид белых);
+    // переворачиваем, когда играет ЧЁРНЫМИ, а не наоборот.
+    storm.flipped = st.turn === 'b';
 
     storm.moveStep   = 0;
     storm.selected   = null;
@@ -902,12 +911,7 @@
     if (prog) prog.style.width = Math.min(100, storm.idx / storm.puzzles.length * 100) + '%';
   }
 
-  // ── Chess helpers — из /js/chess-engine.js (2Д, унификация) ──
-  // Локальный мини-движок удалён: самописный разбор FEN, определение
-  // очереди хода, преобразования координат «клетка↔UCI», отрисовка
-  // фигур и применение хода с ручной рокировкой теперь делает
-  // ChessEngine на chess.js (parseFEN / squareToIndex / indexToSquare /
-  // applyMove). Ниже — единственный адаптер: UCI-строка → объект хода.
+  // Ходы применяются общим ChessEngine (chess.js).
 
   // Применение хода в UCI-нотации («e2e4», «e7e8q») через общий движок:
   // рокировка, взятие на проходе и превращение считаются в chess.js.
@@ -915,16 +919,13 @@
     const from  = ChessEngine.squareToIndex(uci.slice(0, 2));
     const to    = ChessEngine.squareToIndex(uci.slice(2, 4));
     const promo = uci.length === 5 ? uci[4] : undefined;
-    storm.state = ChessEngine.applyMove(storm.state, { from, to, promotion: promo });
+    const next = ChessEngine.applyMove(storm.state, { from, to, promotion: promo });
+    if (!next) return;
+    storm.state = next;
     storm.board = storm.state.board;
   }
 
-  // ── Legal dests — все ходы стороны игрока (2Д: генерирует chess.js) ──
-  // Игрок может сделать ЛЮБОЙ ход. Правильность — в checkMove (на сервере).
-  // Ходы считаются всегда для СТОРОНЫ ИЗ FEN ЗАДАЧИ (storm.playerSide),
-  // а не для текущей очереди хода state: автоответ соперника приходит с
-  // сервера и применяется отдельно, и к моменту хода игрока очередь снова
-  // его — так вела себя и прежняя реализация.
+  // Легальные ходы стороны игрока (FEN-сторона); правильность судит сервер.
   function computeLegal() {
     storm.legalDests = {};
     if (!storm.state || !storm.currentPuzzle) return;
@@ -1085,9 +1086,12 @@
     try {
       answer = await apiPost('/storm/move', { runId: storm.runId, puzzleId: storm.currentPuzzle.id, uci });
     } catch (e) {
-      applyUci(uci);
+      // Неподтверждённый ход НЕ применяется локально: результат серверной
+      // проверки неизвестен, рассинхрон с сервером ломал забег.
       storm.selected = null;
       storm.checking = false;
+      render();
+      setText('storm-turn-indicator', 'Связь потеряна. Не удалось подтвердить ход.');
       return;
     }
     storm.checking = false;
@@ -1126,7 +1130,8 @@
       flash(false);
       storm.wrong++;
       storm.streak  = 0;
-      storm.timeLeft= Math.max(0, storm.timeLeft - STORM_WRONG_PEN);
+      storm.deadline -= STORM_WRONG_PEN * 1000;
+      storm.timeLeft = Math.max(0, (storm.deadline - performance.now()) / 1000);
       storm.selected= null;
       updateHUD(); render();
       setTimeout(loadPuzzle, 900);
@@ -1139,7 +1144,12 @@
     if (storm.streak>0 && storm.streak%10===0) { bonus=STORM_STREAK10; label=`🔥×${storm.streak}  +${bonus}с`; }
     else if (storm.streak>0 && storm.streak%5===0) { bonus=STORM_STREAK5; label=`🔥×${storm.streak}  +${bonus}с`; }
     if (bonus > 0) {
-      storm.timeLeft  = Math.min(STORM_DURATION*1.5, storm.timeLeft+bonus);
+      storm.deadline = Math.min(
+        storm.deadline + bonus * 1000,
+        // бонус не может отодвинуть дедлайн дальше 1.5 длительности от старта
+        storm._startedAt + STORM_DURATION * 1500
+      );
+      storm.timeLeft = Math.min(STORM_DURATION*1.5, (storm.deadline - performance.now()) / 1000);
       storm.timeBonus += bonus;
       const el = document.getElementById('storm-timer-bonus');
       if (el) {
@@ -1191,9 +1201,7 @@
     arc.className    = t<30 ? 'low' : '';
   }
 
-  // ════════════════════════════════════════════════════════════
-  //  LEADERBOARD
-  // ════════════════════════════════════════════════════════════
+  // LEADERBOARD
 
   let _lbLoaded = false;
   async function loadLeaderboard() {

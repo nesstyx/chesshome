@@ -90,13 +90,20 @@ func (s *API) handleFollowCounts(w http.ResponseWriter, r *http.Request) {
 	username := r.PathValue("username")
 	ctx, cancel := dbCtx(r)
 	defer cancel()
+	// Резолвим канонический ник: follows хранит исходный регистр, запрос
+	// с другим регистром возвращал нули.
+	target, _ := auth.GetUser(ctx, auth.Lower(username))
+	canonical := username
+	if target != nil {
+		canonical = target.Username
+	}
 	var followers, following int
-	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE following = $1`, username).Scan(&followers); err != nil {
+	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE following = $1`, canonical).Scan(&followers); err != nil {
 		logErr("[FollowCounts]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
-	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE follower = $1`, username).Scan(&following); err != nil {
+	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE follower = $1`, canonical).Scan(&following); err != nil {
 		logErr("[FollowCounts]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
@@ -109,29 +116,54 @@ func (s *API) followList(w http.ResponseWriter, r *http.Request, column, filterC
 	username := r.PathValue("username")
 	ctx, cancel := dbCtx(r)
 	defer cancel()
+	// Канонический ник + LIMIT: без него список не ограничивался и на каждого
+	// подписчика шёл отдельный запрос пользователя (N+1).
+	target, _ := auth.GetUser(ctx, auth.Lower(username))
+	canonical := username
+	if target != nil {
+		canonical = target.Username
+	}
 	rows, err := platform.Query(ctx,
-		`SELECT `+column+` FROM follows WHERE `+filterColumn+` = $1 ORDER BY created_at DESC`, username)
+		`SELECT `+column+` FROM follows WHERE `+filterColumn+` = $1 ORDER BY created_at DESC LIMIT 200`, canonical)
 	if err != nil {
 		logErr("[FollowList]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	defer rows.Close()
-	out := []map[string]any{}
+	// Один JOIN вместо запроса пользователя в цикле (N+1 на каждый список).
+	names := []string{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			continue
 		}
-		u, err := auth.GetUser(ctx, auth.Lower(name))
-		if err != nil || u == nil {
-			continue
+		names = append(names, name)
+	}
+	rows.Close()
+	out := []map[string]any{}
+	if len(names) > 0 {
+		urows, err := platform.Query(ctx, `
+			SELECT username, rating FROM users
+			WHERE username_low = ANY($1::text[])`, names)
+		if err != nil {
+			logErr("[FollowList] users:", err)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
 		}
-		out = append(out, map[string]any{
-			"username": u.Username,
-			"online":   s.Bridge.IsOnline(u.Username),
-			"rating":   u.Rating,
-		})
+		for urows.Next() {
+			var uname string
+			var rating int
+			if err := urows.Scan(&uname, &rating); err != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"username": uname,
+				"online":   s.Bridge.IsOnline(uname),
+				"rating":   rating,
+			})
+		}
+		urows.Close()
 	}
 	platform.WriteJSONGzip(w, r, http.StatusOK, out)
 }

@@ -411,9 +411,22 @@ function showChatBanModal(msgId, rowEl, username) {
 
 async function executeChatBan(msgId, rowEl, username, durationMinutes) {
   try {
+    // «Только удалить» — удаляем ОДНО сообщение (раньше удалялись все
+    // сообщения пользователя). DELETE режется WAF — используем POST-дубль.
+    if (durationMinutes === 0) {
+      const r0 = await fetch('/api/admin/chat/' + encodeURIComponent(msgId) + '/delete', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      if (!r0.ok) throw new Error('Не удалось удалить сообщение (' + r0.status + ')');
+      toast('Сообщение удалено', 'success');
+      return;
+    }
+
     // 1. Удаляем сообщения пользователя
     const r1 = await fetch('/api/admin/chat/user/' + encodeURIComponent(username), {
-      method: 'DELETE',
+      method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' }
     });

@@ -148,7 +148,9 @@ function initAnalysisPage() {
 
   setInterval(() => {
     const el = document.getElementById('analysis-current-fen');
-    if (el) el.textContent = chessBoard.getFEN();
+    // F-125: показываем позицию ПРОСМОТРА (viewingMove), а не финальную —
+    // раньше индикатор и доска расходились при перемотке по ходам.
+    if (el) el.textContent = chessBoard.getViewFEN();
   }, 1000);
 }
 
@@ -160,6 +162,11 @@ function buildPGN() {
   const h = chessBoard.history, fens = chessBoard.getFENs();
   if (!h.length) return '';
   const p = fens[0].split(' '); let n = +p[5] || 1, white = p[1] !== 'b', out = '';
+  // F-127: произвольная стартовая позиция — теги SetUp/FEN, иначе PGN
+  // повторно воспроизведётся со стандартной расстановкой.
+  if (fens[0] !== ChessEngine.START_FEN) {
+    out += `[SetUp "1"]\n[FEN "${fens[0]}"]\n\n`;
+  }
   h.forEach((m, i) => { if (white) out += n + '. '; else if (i === 0) out += n + '... '; out += m.san + ' '; if (!white) n++; white = !white; });
   return out.trim();
 }

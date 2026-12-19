@@ -80,6 +80,12 @@ async function getModSets(force = false) {
 }
 function invalidateModSets() { modSets.at = 0; }
 
+// Синхронная проверка теневого бана по кэшу (для сокет-каналов: игровой,
+// клубный, турнирный чат — раньше теневой бан действовал только в глобальном).
+function isUserShadowBanned(username) {
+  return modSets.shadow.has(String(username || '').toLowerCase());
+}
+
 function viewerFromReq(req) {
   const t = getAuthToken(req);
   if (!t) return null;
@@ -571,6 +577,7 @@ module.exports = {
   accountInfo,
   normalize,
   getModSets,
+  isUserShadowBanned,
   banUserFully,
   applyBanCascade,
   commentExclusions,

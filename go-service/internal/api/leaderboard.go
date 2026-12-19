@@ -25,8 +25,8 @@ func (s *API) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		u := auth.RowToUser(rows.Scan)
-		if u == nil {
+		u, uerr := auth.RowToUser(rows.Scan)
+		if uerr != nil || u == nil {
 			continue
 		}
 		m := auth.SanitizeUser(u, false)

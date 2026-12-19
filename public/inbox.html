@@ -912,14 +912,15 @@ document.addEventListener('click',e=>{
 // ─── helpers ──────────────────────────────────────────────────
 // escapeHtml (P0, унификация): общая реализация в /js/utils.js
 // relativeTime/formatTime/formatDay — тоже глобальные, из /js/utils.js
-// (2Г, унификация; локальные копии удалены)
+//
 
 // ─── API ──────────────────────────────────────────────────────
-// apiGet/apiPost — глобальные, из /js/api.js (2А, унификация).
+// apiGet/apiPost — глобальные, из /js/api.js.
 // X-Device-Id не нужен: сервер читает device id из HttpOnly-cookie.
 
 // ─── STATE ────────────────────────────────────────────────────
 let conversations = [];     // [{partner, lastMsg, lastTs, unread, blocked, blockedByPartner}]
+let conversationVersion = 0; // защита от гонки быстрого переключения диалогов
 let activePartner = null;   // string username
 let messages = [];          // array of message objects
 let onlineUsers = new Set();// usernames online
@@ -1070,8 +1071,8 @@ function connectSocket() {
     if (isForMe && (activePartner !== partner || document.hidden)) playPing();
     if (isForMe && activePartner !== partner) {
       showDmNotif(msg.from, msg.text);
-      const c = conversations.find(c => c.partner === partner);
-      if (c) { c.unread = (c.unread || 0) + 1; renderConvList(); }
+      // unread уже инкрементирован в updateConvLastMsg — второй раз здесь
+      // удваивал бейдж непрочитанных.
     }
 
     // Чужое сообщение в открытом чате — добавляем
@@ -1191,6 +1192,7 @@ async function openConversation(partner) {
 
   saveDraft();
   cancelDmReply();
+  const version = ++conversationVersion;
   activePartner = partner;
   renderConvList(); // highlight active
 
@@ -1206,17 +1208,18 @@ async function openConversation(partner) {
       <button class="back-btn" onclick="mobileBack()">← Назад</button>
       <div class="inbox-conv-avatar" style="width:40px;height:40px;font-size:16px">${escapeHtml(partner[0].toUpperCase())}</div>
       <div class="chat-user-info">
-        <div class="chat-user-name" onclick="window.location='/profile/${escapeHtml(partner)}'">${escapeHtml(partner)}</div>
+        <div class="chat-user-name" data-act="profile" data-partner="${escapeHtml(partner)}">${escapeHtml(partner)}</div>
         <div class="chat-user-status">загрузка...</div>
       </div>
       <div class="inbox-chat-actions">
-        <button class="icon-btn" title="Заблокировать" onclick="confirmBlock('${escapeHtml(partner)}')">🚫 Блок</button>
+        <button class="icon-btn" title="Заблокировать" data-act="block" data-partner="${escapeHtml(partner)}">🚫 Блок</button>
       </div>
     </div>
     <div class="inbox-loading"><div class="spinner" style="margin:0 auto"></div> Загрузка сообщений...</div>`;
 
   try {
     const data = await apiGet('/dm/messages/' + encodeURIComponent(partner));
+    if (version !== conversationVersion) return; // открыли другой диалог
     messages = data.messages || [];
     const conv = conversations.find(c => c.partner === partner) || {};
     window._unreadBefore = conv.unread || 0;
@@ -1253,7 +1256,7 @@ function buildChatUI(partner, data) {
   const isVipPartner = data.partnerVip != null ? !!data.partnerVip : !!conv.vip;
   const isOnline = onlineUsers.has(partner);
   const isSystem = isSystemPartner(partner);
-  const profileClick = isSystem ? '' : `onclick="window.location='/profile/${escapeHtml(partner)}'"`;
+  const profileClick = isSystem ? '' : `data-act="profile" data-partner="${escapeHtml(partner)}"`;
 
   chatArea.innerHTML = `
     <div class="inbox-chat-header">
@@ -1266,8 +1269,8 @@ function buildChatUI(partner, data) {
       <div class="inbox-chat-actions">
         <button class="icon-btn soft" id="sound-btn" title="Звук новых сообщений" onclick="toggleSound()">${soundOn() ? '🔔' : '🔕'}</button>
         ${isSystem ? '' : (isBlocked
-          ? `<button class="icon-btn" style="color:var(--green);border-color:var(--green)" onclick="unblockUser('${escapeHtml(partner)}')">✅ Разблокировать</button>`
-          : `<button class="icon-btn" onclick="confirmBlock('${escapeHtml(partner)}')">🚫 Заблокировать</button>`)
+          ? `<button class="icon-btn" style="color:var(--green);border-color:var(--green)" data-act="unblock" data-partner="${escapeHtml(partner)}">✅ Разблокировать</button>`
+          : `<button class="icon-btn" data-act="block" data-partner="${escapeHtml(partner)}">🚫 Заблокировать</button>`)
         }
       </div>
     </div>
@@ -1277,7 +1280,7 @@ function buildChatUI(partner, data) {
     </div>
     <div class="blocked-bar" id="blocked-bar" style="${!isSystem && (isBlocked || isBlockedBy) ? 'display:block' : ''}">
       ${isBlocked
-        ? `Вы заблокировали этого пользователя. <a onclick="unblockUser('${escapeHtml(partner)}')">Разблокировать</a>`
+        ? `Вы заблокировали этого пользователя. <a data-act="unblock" data-partner="${escapeHtml(partner)}" style="cursor:pointer">Разблокировать</a>`
         : isBlockedBy
           ? 'Этот пользователь закрыл переписку с вами.'
           : ''
@@ -1303,6 +1306,17 @@ function buildChatUI(partner, data) {
   restoreDraft(partner);
   if (!isSystem) document.getElementById('dm-input')?.focus();
 }
+
+// Делегирование вместо inline-onclick: интерполяция в onclick-атрибут
+// ломалась через &#39; → ' и давала reflected XSS (partner из URL).
+chatArea.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const p = el.dataset.partner || activePartner;
+  if (el.dataset.act === 'block') confirmBlock(p);
+  else if (el.dataset.act === 'unblock') unblockUser(p);
+  else if (el.dataset.act === 'profile') location.href = '/profile/' + encodeURIComponent(p);
+});
 
 const _el = id => document.getElementById(id);
 let _replyToMsg = null, _newCount = 0;

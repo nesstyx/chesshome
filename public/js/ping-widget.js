@@ -132,7 +132,7 @@
 
     // ищем дропдаун
     const drop =
-      document.getElementById('user-dropdown') ||
+      document.getElementById('ch-udrop') || document.getElementById('user-dropdown') || document.getElementById('hdr-drop') ||
       document.getElementById('hdr-drop');
     if (!drop) return;
 
@@ -161,7 +161,7 @@
     if (observer) return;
     observer = new MutationObserver(() => {
       const drop =
-        document.getElementById('user-dropdown') ||
+        document.getElementById('ch-udrop') || document.getElementById('user-dropdown') || document.getElementById('hdr-drop') ||
         document.getElementById('hdr-drop');
       if (drop && !document.getElementById(PING_ITEM_ID)) {
         // дропдаун появился — вставляем с последним известным значением

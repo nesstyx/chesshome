@@ -210,16 +210,28 @@ const ChessTV = (() => {
   }
 
   function updateGameCard(card, game) {
-    // Обновляем только счётчик ходов
     const movesEl = document.getElementById('tv-moves-' + game.id);
     if (movesEl) movesEl.textContent = game.moveCount + ' ходов';
+    // Пересобираем позицию из полного списка ходов: раньше обновлялся
+    // только счётчик, и мини-доска застревала на старой позиции.
+    if (game.moves && game.moves.length) {
+      try {
+        let st = ChessEngine.parseFEN(ChessEngine.START_FEN);
+        for (const m of game.moves) {
+          const r = ChessEngine.applyMove(st, m);
+          if (r) st = r; else break;
+        }
+        boardStates[game.id] = st;
+        renderMiniBoard(game.id);
+      } catch(e) {}
+    }
   }
 
   function renderPlayerLine(username, rating, color, gameId) {
     const colorIcon = color === 'white' ? '⬜' : '⬛';
     return '<div class="tv-player">' +
       '<span class="tv-player-color">' + colorIcon + '</span>' +
-      '<span class="tv-player-name" onclick="ChessTV.watchGame(\'' + escapeHtml(gameId) + '\')" title="Открыть партию">' +
+      '<span class="tv-player-name" onclick="window.location.href=\'/profile/' + encodeURIComponent(username) + '\'" title="Открыть профиль">' +
         escapeHtml(username) +
       '</span>' +
       '<span class="tv-player-rating">' + rating + '</span>' +

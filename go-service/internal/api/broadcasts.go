@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,7 +21,9 @@ import (
 var broadcastRoundIDRe = regexp.MustCompile(`^[A-Za-z0-9]{4,16}$`)
 
 // EnsureBroadcastSchema — те же CREATE TABLE IF NOT EXISTS, что в broadcasts.js.
-func EnsureBroadcastSchema(ctx context.Context) {
+// Возвращает ошибку: сервис не должен стартовать с отсутствующими таблицами.
+func EnsureBroadcastSchema(ctx context.Context) error {
+	var firstErr error
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS broadcast_tournaments (
 		  id           TEXT PRIMARY KEY,
@@ -67,8 +70,12 @@ func EnsureBroadcastSchema(ctx context.Context) {
 	} {
 		if _, err := platform.Exec(ctx, ddl); err != nil {
 			logErr("[Broadcasts] schema:", err)
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+	return firstErr
 }
 
 // ── Хелперы ─────────────────────────────────────────────────────────
@@ -84,8 +91,16 @@ func extractRoundID(input string) string {
 }
 
 // pgnMeta — быстрые метаданные PGN без полного парсинга.
-var pgnTagRe = func(name string) *regexp.Regexp {
-	return regexp.MustCompile(`\[` + name + ` "([^"]*)"\]`)
+// Теговые regexp компилируются один раз (раньше — на каждый вызов pgnMeta).
+var pgnTagCache sync.Map // name -> *regexp.Regexp
+
+func pgnTagRe(name string) *regexp.Regexp {
+	if re, ok := pgnTagCache.Load(name); ok {
+		return re.(*regexp.Regexp)
+	}
+	re := regexp.MustCompile(`\[` + name + ` "([^"]*)"\]`)
+	pgnTagCache.Store(name, re)
+	return re
 }
 
 var pgnClkCountRe = regexp.MustCompile(`\[%clk`)
@@ -100,7 +115,26 @@ func pgnMeta(pgn string) (result, white, black string, plies int) {
 		}
 		return m[1]
 	}
-	plies = len(pgnClkCountRe.FindAllString(pgn, -1))
+	// F-90: полуходы считаем по токенам movetext (SAN); теги [%clk]
+// НЕ обязательны для каждого хода и использовались ошибочно.
+// clk остаётся fallback'ом для старых записей без movetext.
+	plies = 0
+	{
+		movetext := pgnMovetextStrip.ReplaceAllString(pgn, " ")
+		movetext = pgnCommentsStrip.ReplaceAllString(movetext, " ")
+		for _, t := range strings.Fields(movetext) {
+			if pgnMovetextTokenRe.MatchString(t) {
+				continue
+			}
+			if pgnResultTokenRe.MatchString(t) {
+				continue
+			}
+			plies++
+		}
+	}
+	if plies == 0 {
+		plies = len(pgnClkCountRe.FindAllString(pgn, -1))
+	}
 	if plies == 0 {
 		movetext := pgnMovetextStrip.ReplaceAllString(pgn, " ")
 		movetext = pgnCommentsStrip.ReplaceAllString(movetext, " ")
@@ -144,7 +178,7 @@ const broadcastListSQL = `
   SELECT b.id, b.name, b.description, b.starts_at, b.round_id, b.source_url,
          b.tournament_id, t.name AS t_name,
          b.created_at, b.updated_at,
-         p.pgn, p.result, p.white, p.black, p.plies, p.updated_at AS pgn_updated_at
+         p.pgn, p.result, p.white, p.black, COALESCE(p.plies, 0) AS plies, p.updated_at AS pgn_updated_at
   FROM broadcasts b
   LEFT JOIN broadcast_tournaments t ON t.id = b.tournament_id
   LEFT JOIN broadcast_pgn p ON p.broadcast_id = b.id
@@ -532,9 +566,13 @@ func (s *API) handleBroadcastList(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for rows.Next() {
 		b, err := scanBroadcast(rows, false)
-		if err == nil {
-			out = append(out, b)
+		if err != nil {
+			// Ошибка скана не замалчивается: пустой список маскировал сбой БД.
+			logErr("[Broadcasts] scan:", err)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка загрузки трансляций"})
+			return
 		}
+		out = append(out, b)
 	}
 	platform.WriteJSONGzip(w, r, http.StatusOK, out)
 }
@@ -666,9 +704,15 @@ func (s *API) handleBroadcastCreate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		roundClean = extractRoundID(body.SourceURL)
 	}
+	// Схема ссылки строго http(s): javascript: в sourceUrl исполнялся на
+	// странице трансляции при клике по «Источнику» (stored XSS).
 	urlClean := ""
-	if body.SourceURL != "" {
-		urlClean = truncateRunes(strings.TrimSpace(body.SourceURL), 300)
+	if raw := strings.TrimSpace(body.SourceURL); raw != "" {
+		if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
+			platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Некорректная ссылка на источник"})
+			return
+		}
+		urlClean = truncateRunes(raw, 300)
 	}
 	descClean := ""
 	if s2, ok := body.Description.(string); ok {
@@ -677,15 +721,19 @@ func (s *API) handleBroadcastCreate(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := dbCtx(r)
 	defer cancel()
-	tourClean := ""
+	// NULL вместо "": пустая строка в tournament_id ломала INSERT внешним
+	// ключом — создать трансляцию без турнира было невозможно (500).
+	var tourClean any = nil
 	if body.TournamentID != nil {
 		tid, _ := body.TournamentID.(string)
-		var one string
-		if platform.QueryRow(ctx, `SELECT id FROM broadcast_tournaments WHERE id = $1`, tid).Scan(&one) != nil {
-			platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Турнир не найден"})
-			return
+		if tid != "" {
+			var one string
+			if platform.QueryRow(ctx, `SELECT id FROM broadcast_tournaments WHERE id = $1`, tid).Scan(&one) != nil {
+				platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Турнир не найден"})
+				return
+			}
+			tourClean = tid
 		}
-		tourClean = tid
 	}
 	claims := auth.UserFromCtx(r)
 	id := uuid.NewString()
@@ -769,6 +817,17 @@ func (s *API) handleBroadcastChatPost(w http.ResponseWriter, r *http.Request) {
 	}
 	mid := uuid.NewString()
 	ts := now().UnixMilli()
+	// Единые правила с остальными каналами: автомод-запись и скрытие
+	// сообщений тенево-забаненных (broadcast-чат их обходил).
+	s.Bridge.AutomodRecord(bridgeEvent(username, "broadcast", text))
+	if u, err := auth.GetUser(ctx, auth.Lower(username)); err == nil && u != nil && u.ShadowBanned {
+		_, _ = platform.Exec(ctx, `
+			INSERT INTO broadcast_chat (id, broadcast_id, user_id, username, text, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6)`,
+			mid, id, username, username, text, ts)
+		platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": mid})
+		return
+	}
 	if _, err := platform.Exec(ctx, `
 		INSERT INTO broadcast_chat (id, broadcast_id, user_id, username, text, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6)`,

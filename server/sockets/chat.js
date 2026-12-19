@@ -12,6 +12,7 @@ const {
   saveUser,
   globalChat,
   saveChatMsg,
+  saveChatBan,
   io,
   removeUserChatMessages,
   findSocketByUsername,
@@ -35,17 +36,19 @@ const MAT_WORDS_CHAT = [
   'соси','сосать','отсоси','сраный','обосранный','пздц',
   'fuck','fucking','bitch','asshole','dick','shit',
 ];
-// Спам/казино/ссылки — тут по-прежнему ищем максимально агрессивно (в
-// одну сплошную строку без пробелов). Заодно почистил два "мёртвых"
-// слова из старого списка — "договорноймatch" и "легкиеdeньги" — там
-// была опечатка вперемешку кириллицы с латиницей, из-за которой они
-// физически не могли ни с чем совпасть.
+// Спам/казино/ссылки. Ссылки и бренды букмекерских контор ищем в свёрнутой
+// строке (ловим обход пробелами/точками), но ТОЛЬКО как явные маркеры
+// (домены с разделителем, «1xbet» целиком): голые подстроки 'bet'/'tme'/
+// 'http' ловили «better», «let me play», «statement» и прочие безобидные
+// слова — за них мгновенно выдавался пермабан.
 const SPAM_WORDS_CHAT = [
-  'казино','casino','ставки','ставка','bet','букмекер',
+  'казино','casino','букмекер',
   '1xbet','melbet','parimatch','fonbet','aviator',
-  'выигрыш','джекпот','бонус','промокод','депозит','фриспины','free spin',
-  'прогноз','договорной матч','легкие деньги',
+  'джекпот','промокод','фриспины','freespin',
+  'договорнойматч','легкиеденьги',
 ];
+// Триггеры ссылок — строгие маркеры с разделителем/протоколом, а не подстроки.
+const URL_TRIGGERS_RE = /(https?:\/\/|www\.|t\.me\/|telegram\.me\/|discord\.gg\/|discord\.com\/invite\/|vk\.com\/|instagram\.com\/|tiktok\.com\/)/i;
 function normalizeChatWord(text) {
   return text.toLowerCase().replace(/ё/g, 'е').replace(/[@]/g, 'a').replace(/[0]/g, 'o')
     .replace(/[3]/g, 'e').replace(/[1!]/g, 'i').replace(/9/g, 'я').replace(/6/g, 'б').replace(/4/g, 'ч');
@@ -65,7 +68,7 @@ function chatMessageHasBadWords(text) {
     const word = normalizeChatWord(rawWord).replace(/[^a-zа-я0-9]/gi, '');
     if (!word) return false;
     // "хер" отдельно — только точное совпадение слова целиком, иначе
-    // ловит "Херсон", "херувим" и подобные ни при чём не виноватые слова.
+    // ловит "Херсон", "херувим" и подобные слова.
     if (word === 'хер') return tokens.includes(word);
     if (word.length <= 3) return tokens.some(t => t.startsWith(word));
     return tokens.some(t => t.includes(word));
@@ -124,30 +127,34 @@ function chatMessageHasBadWords(text) {
       } else if (unbanAt) { global.chatBans.delete(_lowName); }
     }
 
-    const chatHardBan = async (reason) => {
-      console.warn(`[ChatHardBan] ${socket.username} — ${reason}`);
-      try {
-        if (user.createdDeviceId) { bannedDevices.add(user.createdDeviceId); await saveBanToDB(null, user.createdDeviceId); }
-        user.banned = true; user.banReason = reason; await saveUser(user);
-        await removeUserChatMessages(socket.username);
-      } catch (e) {
-        // Даже если БД недоступна — блокируем сокет и помечаем юзера в памяти:
-        // бан не должен «отменяться» из-за сбоя хранилища.
-        console.error('[ChatHardBan] DB error:', e.message);
-        usersCache.set(socket.username.toLowerCase(), user);
-      }
-      socket.emit('error', 'Заблокирован навсегда: ' + reason); socket.disconnect();
+    // Автомодерация не трогает админов: раньше ссылку (даже на сам сайт)
+    // от админа自动ика карала пермабаном.
+    const isAdmin = user?.role === 'admin';
+
+    // Эскалация мьютов вместо мгновенного пермабана: 15 → 60 → 1440 минут.
+    // Пермабан — только решение модерации через админку.
+    const autoMute = async (reason) => {
+      console.warn(`[ChatAutoMute] ${socket.username} — ${reason}`);
+      if (!global.chatStrikes) global.chatStrikes = new Map();
+      const strikes = (global.chatStrikes.get(_lowName) || 0) + 1;
+      global.chatStrikes.set(_lowName, strikes);
+      const minutes = strikes >= 3 ? 1440 : strikes === 2 ? 60 : 15;
+      const until = Date.now() + minutes * 60 * 1000;
+      if (!global.chatBans) global.chatBans = new Map();
+      global.chatBans.set(_lowName, until);
+      saveChatBan(_lowName, until).catch(() => {});
+      socket.emit('error', `Вы замучены в чате на ${minutes} мин. Причина: ${reason}`);
+      emitToAdmins('anticheat_alert', { username: socket.username, message: `🔇 Автомьют ${minutes} мин: ${socket.username} — ${reason}` }).catch(() => {});
     };
 
-    const textLow = text.toLowerCase().replace(/[:/.\-\s]/g, '');
-    const LINK_TRIGGERS = ['http','https','www','tme','discordgg','vkcom','instagramcom','tiktokcom'];
-    if (LINK_TRIGGERS.some(t => textLow.includes(t))) { await chatHardBan('Реклама/ссылки в чате'); return; }
-
-    if (chatMessageHasBadWords(text)) { await chatHardBan('Нарушение правил чата (запрещённые слова)'); return; }
+    if (!isAdmin) {
+      if (URL_TRIGGERS_RE.test(text)) { await autoMute('реклама/ссылки в чате'); return; }
+      if (chatMessageHasBadWords(text)) { await autoMute('запрещённые слова'); return; }
+    }
 
     if (socket._lastChatMsg === text) {
       socket._dupCount = (socket._dupCount || 0) + 1;
-      if (socket._dupCount >= 3) { await chatHardBan('Автобан: флуд (дублирование)'); return; }
+      if (!isAdmin && socket._dupCount >= 3) { await autoMute('флуд (дублирование)'); return; }
       socket.emit('error', 'Не повторяйся'); return;
     }
     socket._lastChatMsg = text; socket._dupCount = 0;

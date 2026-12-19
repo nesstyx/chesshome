@@ -5,6 +5,7 @@ package platform
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -47,6 +48,9 @@ func (l *RateLimiter) Check(key string) RateResult {
 	defer l.mu.Unlock()
 
 	// Ленивая чистка просроченных записей — раз в минуту, как setInterval в JS.
+	// order пересобирается СОРТИРОВКОЙ по resetAt: итерация map в Go
+	// недетерминирована, и вытеснение после sweep выбрасывало случайные
+	// живые ключи (сброс лимита активным клиентам).
 	if now-l.lastSweep > 60000 {
 		for k, e := range l.store {
 			if now > e.resetAt {
@@ -54,9 +58,21 @@ func (l *RateLimiter) Check(key string) RateResult {
 			}
 		}
 		l.order = l.order[:0]
-		for k := range l.store {
+		for k, e := range l.store {
 			l.order = append(l.order, k)
+			_ = e
 		}
+		sort.Slice(l.order, func(i, j int) bool {
+			ei, oki := l.store[l.order[i]]
+			ej, okj := l.store[l.order[j]]
+			if !oki {
+				return false
+			}
+			if !okj {
+				return true
+			}
+			return ei.resetAt < ej.resetAt
+		})
 		l.lastSweep = now
 	}
 

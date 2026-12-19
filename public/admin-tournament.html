@@ -200,6 +200,10 @@ async function logout() {
 document.addEventListener('click', e => { if (!e.target.closest('.user-menu')) document.getElementById('hdr-drop')?.classList.remove('open'); });
 
 async function init() {
+  // Ждём словарь: при медленной загрузке локали первый рендер
+  // уходил с сырыми i18n-ключами вместо текста.
+  try { await new Promise(r => CH_I18N.onReady(r)); } catch (e) {}
+
   // Токен теперь в HttpOnly-cookie — вместо decode JWT из localStorage
   // просто спрашиваем сервер, кто мы, через /api/me.
   try {

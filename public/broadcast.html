@@ -10,7 +10,7 @@
   <script src="/js/toast.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/pieces.js"></script>
-  <script src="/js/vendor/chess.js"></script>
+  <script src="/public/js/vendor/chess.js"></script>
   <script src="/js/chess-engine.js"></script>
   <script src="/js/board.js"></script>
   <script src="/js/header/core.js"></script>
@@ -916,7 +916,7 @@
       (ev ? '<b>' + esc(ev) + '</b><br>' : '') +
       (data.tournamentId && data.tournamentName ? 'Турнир: <a href="/broadcasts/t/' + esc(data.tournamentId) + '">' + esc(data.tournamentName) + '</a><br>' : '') +
       (data.description ? esc(data.description) + '<br>' : '') +
-      (data.sourceUrl ? 'Источник: <a href="' + esc(data.sourceUrl) + '" target="_blank" rel="noopener">lichess.org</a><br>' : '') +
+      (data.sourceUrl && /^https?:\/\//i.test(data.sourceUrl) ? 'Источник: <a href="' + esc(data.sourceUrl) + '" target="_blank" rel="noopener">lichess.org</a><br>' : '') +
       (open ? 'Дебют: ' + esc(open) + '<br>' : '') +
       (tc ? 'Контроль: ' + esc(tc) : '') +
       '<br>Фигуры можно двигать — это ваш личный локальный вариант, у других зрителей его нет.';
@@ -1201,8 +1201,12 @@
   $('btn-eng-stop').addEventListener('click', () => {
     const key = currentKey();
     if (engHold === key) {
-      // было «стоп» — продолжаем анализ
+      // было «стоп» — продолжаем анализ.
+      // F-74: analyzeNow() выходит при node.done=true — сбрасываем флаг
+      // остановленного узла, иначе возобновление молча не работало.
       engHold = null;
+      const heldNode = engNodes.get(key);
+      if (heldNode) heldNode.done = false;
       analyzeNow();
     } else {
       engHold = key;
@@ -1259,9 +1263,11 @@
     if (!msgs.length && !chatLoaded) { box.innerHTML = '<div class="chat-hint">Пока нет сообщений — напишите первым!</div>'; chatLoaded = true; return; }
     chatLoaded = true;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-    const prevLen = box.dataset.count ? +box.dataset.count : -1;
-    if (msgs.length === prevLen) return; // без изменений
-    box.dataset.count = msgs.length;
+    // Сигнатура по id, а не по длине: при LIMIT 100 длина переставала
+    // меняться и чат «замерзал» (удалили одно + добавили одно = без изменений).
+    const sig = msgs.map(m => m.id).join('|');
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
     const canModerate = (m) => me && (me.role === 'admin' || (me.username && me.username === m.userId));
     box.innerHTML = msgs.map(m => {
       const mine = me && me.username && me.username === m.userId;
@@ -1273,7 +1279,7 @@
     box.querySelectorAll('.c-del').forEach(el => el.addEventListener('click', async () => {
       try {
         await apiPost('/broadcasts/' + encodeURIComponent(ID) + '/chat/' + encodeURIComponent(el.getAttribute('data-mid')) + '/delete');
-        box.dataset.count = '';
+        box.dataset.sig = '';
         loadChat();
       } catch (e) { /* нет прав */ }
     }));

@@ -802,6 +802,10 @@ let chatLoadedOnce = false;
 // Хедер (логотип, меню, юзер-меню, счётчик онлайна) теперь полностью
 // рисует /js/header.js — здесь только сообщаем ему, кто мы и какая страница активна.
 async function init() {
+  // Ждём словарь: при медленной загрузке локали первый рендер
+  // уходил с сырыми i18n-ключами вместо текста.
+  try { await new Promise(r => CH_I18N.onReady(r)); } catch (e) {}
+
   // Куку ch_token браузер отправит сам — просто спрашиваем сервер, кто мы.
   try {
     const r = await fetch(API + '/me', { credentials: 'same-origin' });
@@ -1096,7 +1100,8 @@ function render() {
     clubOk = !!currentUser && members.includes(currentUser.username.toLowerCase());
   }
 
-  document.getElementById('t-loading').style.display = 'none';
+  // #t-loading лежит внутри #t-content и уничтожается присвоением innerHTML:
+  // обращение к нему на повторном рендере падало TypeError'ом.
   document.getElementById('t-content').innerHTML = buildHTML(status, isAdmin, myPart, canJoin && !isBlacklisted && ratingOk && clubOk);
 
   renderedStatus = status;
@@ -1335,9 +1340,14 @@ function buildLeaderboard() {
 function buildGames() {
   const games = [...(tData.games || [])].reverse();
   // Also show active tournament games
-  const liveGames = (tData.participants || [])
-    .filter(p => p.currentGameId)
-    .map(p => ({ id: p.currentGameId, live: true, white: '?', black: p.username }));
+  // Карточка — на ПАРТИЮ, не на игрока: раньше два участника одной партии
+  // давали две одинаковые LIVE-карточки.
+  const liveGames = [...new Set(
+    (tData.participants || []).map(p => p.currentGameId).filter(Boolean)
+  )].map(id => {
+    const w = (tData.participants || []).find(p => p.currentGameId === id);
+    return { id, live: true, white: '?', black: w ? w.username : '?' };
+  });
 
   if (!games.length && !liveGames.length) {
     return `<div style="text-align:center;padding:48px;color:var(--text-muted)">

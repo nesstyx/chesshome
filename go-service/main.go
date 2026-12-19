@@ -74,7 +74,9 @@ func ratingHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var defaultSecretRe = regexp.MustCompile(`(?i)change_me|changeme|secret$`)
+// Отклоняются только «джентльменские» дефолты ЦЕЛИКОМ: суффикс secret$
+// раньше банил любой криптостойкий ключ, случайно заканчивающийся на слово.
+var defaultSecretRe = regexp.MustCompile(`(?i)^(change_me|changeme|your_jwt_secret|secret)$`)
 
 func main() {
 	log.SetFlags(log.LstdFlags)
@@ -104,9 +106,10 @@ func main() {
 	// Идемпотентная схема: те же CREATE TABLE IF NOT EXISTS, что выполнял
 	// Node при старте (changelog/broadcasts/deleted_usernames/chat-индекс).
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	api.EnsureChangelogSchema(ctx)
-	api.EnsureBroadcastSchema(ctx)
-	api.EnsureSharedSchema(ctx)
+	if err := api.EnsureSchemas(ctx); err != nil {
+		cancel()
+		log.Fatalf("FATAL: инициализация схемы БД: %v", err)
+	}
 	cancel()
 
 	// Мост к Node: presence, automod-события, зеркалирование кэшей.

@@ -5,6 +5,7 @@
 package platform
 
 import (
+	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -57,6 +58,8 @@ func cleanIPHeader(v string) string {
 // при одном nginx клиент — последняя запись). Раньше индекс считался на
 // единицу левее (len-N-1), т.е. сервис доверял на один хоп больше nginx —
 // и атакующий подменял IP одной записью X-Forwarded-For, обходя все лимитеры.
+var warnedTrustProxy bool
+
 func GetIP(r *http.Request) string {
 	peer := ""
 	if r.RemoteAddr != "" {
@@ -82,6 +85,12 @@ func GetIP(r *http.Request) string {
 	cfg := CurrentConfig
 	if cfg != nil && !cfg.TrustProxyLoop {
 		hops = cfg.TrustProxyHops
+		// TRUST_PROXY=0 за nginx означает, что все клиенты для лимитёра —
+		// 127.0.0.1 в одном бакете. Предупреждаем один раз на процесс.
+		if hops == 0 && xff != "" && !warnedTrustProxy {
+			warnedTrustProxy = true
+			log.Println("[clientip] WARNING: запрос пришёл с X-Forwarded-For, но TRUST_PROXY=0 — все клиенты считаются одним IP (общий rate-bucket)")
+		}
 	}
 
 	if hops > 0 && xff != "" {

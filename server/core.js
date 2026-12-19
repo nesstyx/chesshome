@@ -58,6 +58,7 @@ const tournamentService = require('./services/tournament.service');
 const {
   globalChat,
   loadChat,
+  loadChatBans,
   saveChatMsg,
   deleteChatMsg,
   CLUB_CHAT_MAX,
@@ -171,11 +172,16 @@ function verifyDeviceCookie(raw) {
   return safeSecretEqual(sig, expected) ? id : null;
 }
 
+const DEVICE_COOKIE_SKIP_RE = /\.(css|js|mjs|svg|png|jpg|jpeg|gif|webp|ico|woff2?|ttf|map|txt|xml|json|wasm)$/i;
 app.use((req, res, next) => {
   let deviceId = verifyDeviceCookie(req.cookies.ch_device_id);
   if (!deviceId) {
     deviceId = 'dev_' + uuidv4();
-    res.cookie('ch_device_id', signDeviceId(deviceId), DEVICE_COOKIE_OPTS);
+    // Set-Cookie только на «живые» запросы: на статику каждый ответ вешал
+    // новую куку — лишняя нагрузка и отравление CDN-кэша.
+    if (!DEVICE_COOKIE_SKIP_RE.test(req.path)) {
+      res.cookie('ch_device_id', signDeviceId(deviceId), DEVICE_COOKIE_OPTS);
+    }
   }
   req.deviceId = deviceId;
   next();
@@ -269,7 +275,7 @@ function isVip(u) { return !!(u && u.vipUntil && u.vipUntil > Date.now()); }
 
 // Выдавать/снимать VIP-значок могут сайт-админы (роль 'admin' в БД или
 // legacy-ники bootstrap — см. isSiteAdmin).
-function isVipGranter(username) { return isSiteAdmin(username); }
+function isVipGranter(username) { return isSiteAdminSync(username); }
 
 
 // Значки в профиле (сезоны и т.п.)
@@ -378,17 +384,39 @@ async function deleteClubFromDB(id) {
 
 // Сайт-админ: источник истины — роль 'admin' в БД (users.role). Она:
 // 1) подтверждается на старте для legacy-ников bootstrap (см. main()),
-function isSiteAdmin(username) {
+// Сайт-админ: роль 'admin' в БД (users.role). Cache-miss больше не
+// отдаёт legacy-список: отозванная роль после рестарта снова действовала.
+const _adminRoleChecks = new Map(); // low -> { role, at } (TTL 30с)
+const ADMIN_ROLE_TTL = 30_000;
+function isSiteAdminSync(username) {
   if (!username) return false;
   const low = String(username).toLowerCase();
   const u = usersCache.get(low);
   if (u) return u.role === 'admin';
-  return ['chesshome', 'marina64'].includes(low);
+  const c = _adminRoleChecks.get(low);
+  if (c && Date.now() - c.at < ADMIN_ROLE_TTL) return c.role === 'admin';
+  return false;
+}
+async function isSiteAdmin(username) {
+  if (!username) return false;
+  const low = String(username).toLowerCase();
+  const u = usersCache.get(low);
+  if (u) return u.role === 'admin';
+  const c = _adminRoleChecks.get(low);
+  if (c && Date.now() - c.at < ADMIN_ROLE_TTL) return c.role === 'admin';
+  try {
+    const r = await db('SELECT role FROM users WHERE username_low = $1', [low]);
+    const role = r.rows[0]?.role || 'user';
+    _adminRoleChecks.set(low, { role, at: Date.now() });
+    return role === 'admin';
+  } catch {
+    return false;
+  }
 }
 
 function isClubModerator(club, username) {
   if (!username) return false;
-  if (isSiteAdmin(username)) return true;
+  if (isSiteAdminSync(username)) return true;
   const lname = username.toLowerCase();
   // Создатель клуба всегда сохраняет права модератора, даже если технически
   // выпал из club.admins (например, вышел из клуба и зашёл снова).
@@ -428,7 +456,7 @@ async function requireTournamentManager(req, res, cb) {
 
 function canWriteInClubChat(club, username) {
   if (!username) return false;
-  if (isSiteAdmin(username)) return true;
+  if (isSiteAdminSync(username)) return true;
   return (club.members || []).map(m => m.toLowerCase()).includes(username.toLowerCase());
 }
 
@@ -585,6 +613,18 @@ async function loadNewsAuthors() {
 const server = http.createServer(app);
 
 const io     = new Server(server, {
+  // F-41: Origin проверяется и на handshake Socket.IO (allowRequest) —
+  // иначе сторонняя страница могла бы открыть socket с чужой кукой.
+  allowRequest: (req, cb) => {
+    const origin = req.headers.origin;
+    if (!origin) return cb(null, true); // не браузер
+    try {
+      const o = new URL(origin);
+      const host = req.headers.host;
+      if ((host && o.host === host) || origin === SITE_URL) return cb(null, true);
+    } catch {}
+    cb('Forbidden', false);
+  },
   cors: {
     origin: (origin, cb) => {
       if (!origin || origin === SITE_URL) return cb(null, true);
@@ -660,7 +700,7 @@ app.use((req, res, next) => {
   res.set('Referrer-Policy', 'same-origin');
   res.set('Content-Security-Policy',
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://mc.yandex.ru; " +
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://mc.yandex.ru; " +
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; " +
     "font-src 'self' data: https://fonts.gstatic.com; " +
     "img-src 'self' data: blob: https:; " +
@@ -680,6 +720,31 @@ app.use(cors({
   },
   credentials: true,
 }));
+
+// F-41: защита от CSRF поверх SameSite=Lax. Для мутирующих запросов с кукой
+// проверки Origin/Sec-Fetch-Site: браузер подделать их не может, а куки
+// SameSite=Lax не защищают от другого субдомена того же сайта.
+// Серверные клиенты без Origin (curl, внутренний мост) проходят свободно.
+const CSRF_METHODS_RE = /^(POST|PUT|PATCH|DELETE)$/;
+const CSRF_SAFE_PATHS_RE = /^\/\/(api|internal)\/(login|register|analyze)/; // публичные, без cookie-auth
+app.use((req, res, next) => {
+  if (!CSRF_METHODS_RE.test(req.method) || req.path === '/internal/sync/user-invalidate') return next();
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return res.status(403).json({ error: 'Cross-site request rejected' });
+  }
+  if (secFetchSite) return next(); // same-origin/none — ок
+  const origin = req.headers.origin;
+  if (!origin) return next(); // не браузер (curl/серверный клиент)
+  try {
+    const o = new URL(origin);
+    const host = req.headers.host;
+    if (host && o.host !== host && origin !== SITE_URL) {
+      return res.status(403).json({ error: 'Cross-origin request rejected' });
+    }
+  } catch { return res.status(403).json({ error: 'Bad Origin' }); }
+  next();
+});
 
 app.use(compression());
 
@@ -760,7 +825,7 @@ async function logAdminAction(admin, action, target, details) {
 
 
 // Blog API
-function isBlogAdmin(username) { return isSiteAdmin(username); }
+function isBlogAdmin(username) { return isSiteAdminSync(username); }
 
 
 // NEWS API
@@ -959,6 +1024,7 @@ async function main() {
 
   await loadBansFromDB();
   await loadChat();
+  await loadChatBans();
   await loadTournaments();
   await loadTournamentChats();
   await loadClubs();
@@ -1036,6 +1102,7 @@ Object.assign(module.exports, {
   saveUser,
   globalChat,
   loadChat,
+  loadChatBans,
   saveChatMsg,
   deleteChatMsg,
   tournaments,
@@ -1055,6 +1122,7 @@ Object.assign(module.exports, {
   saveClubChatMsg,
   deleteClubChatMsgsByUser,
   isSiteAdmin,
+  isSiteAdminSync,
   isClubModerator,
   canManageTournament,
   MAX_INTERCLUB_TEAMS,

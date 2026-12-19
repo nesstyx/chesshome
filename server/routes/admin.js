@@ -339,6 +339,15 @@ app.delete('/api/admin/chat/:msgId', authMiddleware, handleDeleteChatMsg);
 app.post('/api/admin/chat/:msgId/delete', authMiddleware, handleDeleteChatMsg);
 
 
+// POST-дубль: DELETE режется WAF на части хостингов (см. executeChatBan).
+app.post('/api/admin/chat/user/:username', authMiddleware, async (req, res) => {
+  await requireAdmin(req, res, async () => {
+    const removed = await removeUserChatMessages(req.params.username);
+    await logAdminAction(req.user.username, 'chat_clear_user', req.params.username, { removed });
+    res.json({ ok: true, removed });
+  });
+});
+
 app.delete('/api/admin/chat/user/:username', authMiddleware, async (req, res) => {
   await requireAdmin(req, res, async () => {
     const removed = await removeUserChatMessages(req.params.username);
@@ -396,7 +405,10 @@ async function handleDeleteChatMsg(req, res) {
     try { r = await deleteChatMsg(req.params.msgId); }
     catch (e) {
       console.error('[DeleteChatMsg] SQL:', e.message);
-      if (idx === -1) return res.status(500).json({ error: 'Ошибка удаления' });
+      // Откат кэша: иначе ответ ok:true при живой строке в БД «воскрешал»
+      // удалённое сообщение после рестарта.
+      if (idx !== -1 && removed) globalChat.splice(idx, 0, removed);
+      return res.status(500).json({ error: 'Ошибка удаления' });
     }
     // 404 — только если сообщения нет НИ в кэше, НИ в БД.
     if (idx === -1 && (!r || r.rowCount === 0)) {

@@ -66,7 +66,11 @@ func (s *API) handleUsersSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := dbCtx(r)
 	defer cancel()
-	rows, err := platform.Query(ctx, "SELECT "+auth.UserColumns()+" FROM users WHERE username_low LIKE $1 LIMIT 10", q+"%")
+	// % и _ экранируются для LIKE: голый % в запросе матчил всех.
+	esc := strings.ReplaceAll(q, "\\", "\\\\")
+	esc = strings.ReplaceAll(esc, "%", "\\%")
+	esc = strings.ReplaceAll(esc, "_", "\\_")
+	rows, err := platform.Query(ctx, "SELECT "+auth.UserColumns()+" FROM users WHERE username_low LIKE $1 ESCAPE '\\' LIMIT 10", esc+"%")
 	if err != nil {
 		logErr("[UsersSearch]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
@@ -75,8 +79,8 @@ func (s *API) handleUsersSearch(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		u := auth.RowToUser(rows.Scan)
-		if u == nil {
+		u, err := auth.RowToUser(rows.Scan)
+		if err != nil || u == nil {
 			continue
 		}
 		m := auth.SanitizeUser(u, false)
@@ -127,9 +131,21 @@ func (s *API) handleUserGames(w http.ResponseWriter, r *http.Request) {
 	pg := shared.ParsePagination(queryMap(r), 20, 100)
 	ctx, cancel := dbCtx(r)
 	defer cancel()
+	// Резолвим канонический ник: WHERE white = $1 регистрозависим, и
+	// /api/users/Vasya/games возвращал пустую историю для пользователя Vasya.
+	uRow, uErr := auth.GetUser(ctx, auth.Lower(u))
+	if uErr != nil {
+		logErr("[UserGames] user:", uErr)
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+		return
+	}
+	canonical := u
+	if uRow != nil {
+		canonical = uRow.Username
+	}
 	rows, err := platform.Query(ctx,
 		`SELECT id, white, black, result, reason, moves, time_control, ended_at, berserk, accuracy, tournament_id, rated
-		 FROM games WHERE white = $1 OR black = $1 ORDER BY ended_at DESC LIMIT $2 OFFSET $3`, u, pg.Limit, pg.Offset)
+		 FROM games WHERE white = $1 OR black = $1 ORDER BY ended_at DESC LIMIT $2 OFFSET $3`, canonical, pg.Limit, pg.Offset)
 	if err != nil {
 		logErr("[UserGames]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
@@ -228,6 +244,9 @@ func (s *API) handleUserEmoji(w http.ResponseWriter, r *http.Request) {
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка при сохранении эмодзи"})
 		return
 	}
+	// Сбрасываем кэш пользователя в Node: вечный usersCache продолжал
+	// отдавать старое эмодзи, а следующий saveUser() из Node затирал правку.
+	s.Bridge.SyncUserInvalidate(claims.Username)
 	if u, err := auth.GetUser(ctx, auth.Lower(claims.Username)); err == nil && u != nil {
 		u.Emoji = body.Emoji
 		auth.CacheUserPublic(u)
@@ -283,6 +302,7 @@ func (s *API) handleUserProfileUpdate(w http.ResponseWriter, r *http.Request) {
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Ошибка при сохранении профиля"})
 		return
 	}
+	s.Bridge.SyncUserInvalidate(claims.Username)
 	user, err := auth.GetUser(ctx, auth.Lower(claims.Username))
 	if err != nil || user == nil {
 		platform.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "Пользователь не найден"})
