@@ -24,7 +24,7 @@ const CACHE_MS = 10 * 60 * 1000;   // кэш 10 минут — защита БД
 const CHUNK = 40000;               // лимит Google — 50 000 URL на файл
 
 // Приватные/служебные страницы → не индексировать
-const NOINDEX_PREFIXES = ['/inbox', '/settings', '/report', '/appeal', '/online', '/followers', '/following'];
+const NOINDEX_PREFIXES = ['/inbox', '/settings', '/report', '/appeal', '/online', '/followers', '/following', '/admin', '/admin-tournament'];
 
 // Постоянные публичные страницы (без lastmod — честнее, чем фиктивная дата)
 const STATIC_PAGES = [
@@ -77,7 +77,9 @@ const esc = s => String(s).replace(/[&<>"']/g,
 
 function fmtDate(d) {
   if (!d) return null;
-  const x = new Date(d);
+  // PostgreSQL BIGINT приходит строкой ("1743350000000") — new Date(строка)
+  // даёт Invalid Date и <lastmod> никогда не попадал в XML.
+  const x = new Date(/^\d+$/.test(String(d)) ? Number(d) : d);
   return isNaN(x) ? null : x.toISOString().slice(0, 10);
 }
 

@@ -37,6 +37,22 @@ module.exports = function registerAuth(socket, socketIP) {
     if (bannedIPs.has(socketIP)) { socket.emit('auth_error', 'Ваш IP заблокирован'); socket.disconnect(); return; }
 
     const lower = p.username.toLowerCase();
+    // Проверка пользователя ДО назначения сессии: раньше username/сессии/онлайн
+    // регистрировались до поиска в БД, и JWT удалённого аккаунта продолжал
+    // жить в сокете до истечения срока токена (fail-open).
+    const user = await getUser(lower);
+    if (!user) {
+      socket.emit('auth_error', 'Аккаунт не найден');
+      socket.disconnect(true);
+      return;
+    }
+    if (user.banned) { socket.emit('auth_error', 'Аккаунт заблокирован: ' + (user.banReason || 'нарушение правил')); socket.disconnect(); return; }
+    // Метка пароля: токен выпущен до последней смены пароля — сессия отозвана.
+    if (p.ph) {
+      const expectedPh = crypto.createHash('sha256').update(String(user.passwordHash || '')).digest('hex').slice(0, 12);
+      if (p.ph !== expectedPh) { socket.emit('auth_error', 'Сессия устарела, войдите заново'); socket.disconnect(true); return; }
+    }
+
     let ids = usernameToSocketId.get(lower);
     const isFirstSocket = !ids || ids.size === 0;
     if (!ids) { ids = new Set(); usernameToSocketId.set(lower, ids); }
@@ -45,18 +61,9 @@ module.exports = function registerAuth(socket, socketIP) {
     if (isFirstSocket) onlineUsers.add(p.username);
     socket.username = p.username;
     // Device-id передаём в анти-мультиаккаунт ТОЛЬКО после проверки
-    // HMAC-подписи cookie: раньше уходило сырое значение (id.подпись), которое
-    // не совпадало с меткой устройства из /api/sig и регистрации (слепой id) —
-    // самый сильный сигнал «одно устройство» не срабатывал вовсе.
+    // HMAC-подписи cookie: сырое значение (id.подпись) не совпадало с меткой
+    // устройства из /api/sig и регистрации (слепой id).
     twins.recordLogin(p.username, socketIP, verifyDeviceCookie(handshakeCookies.ch_device_id));
-
-    const user = await getUser(p.username.toLowerCase());
-    if (user?.banned) { socket.emit('auth_error', 'Аккаунт заблокирован: ' + (user.banReason || 'нарушение правил')); socket.disconnect(); return; }
-    // Метка пароля: токен выпущен до последней смены пароля — сессия отозвана.
-    if (p.ph && user) {
-      const expectedPh = crypto.createHash('sha256').update(String(user.passwordHash || '')).digest('hex').slice(0, 12);
-      if (p.ph !== expectedPh) { socket.emit('auth_error', 'Сессия устарела, войдите заново'); socket.disconnect(); return; }
-    }
 
     socket.emit('auth_ok', { username: p.username });
     io.emit('online_count', onlineUsers.size);

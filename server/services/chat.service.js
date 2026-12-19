@@ -38,6 +38,38 @@ async function deleteChatMsg(msgId) {
 }
 
 
+// Чат-баны (мьюты глобального чата) — персистентны: раньше жили только в
+// RAM и сбрасывались при каждом рестарте сервера.
+async function ensureChatBansTable() {
+  await db(`
+    CREATE TABLE IF NOT EXISTS chat_bans (
+      username_low TEXT PRIMARY KEY,
+      until        BIGINT NOT NULL
+    )
+  `).catch(e => console.error('[ChatBans] schema:', e.message));
+}
+
+async function saveChatBan(usernameLow, until) {
+  await ensureChatBansTable();
+  await db(`
+    INSERT INTO chat_bans (username_low, until) VALUES ($1, $2)
+    ON CONFLICT (username_low) DO UPDATE SET until = EXCLUDED.until
+  `, [usernameLow, until]);
+}
+
+async function loadChatBans() {
+  await ensureChatBansTable();
+  if (!global.chatBans) global.chatBans = new Map();
+  const r = await db('SELECT username_low, until FROM chat_bans').catch(() => ({ rows: [] }));
+  const now = Date.now();
+  for (const row of r.rows) {
+    if (Number(row.until) > now) global.chatBans.set(row.username_low, Number(row.until));
+  }
+  // Истёкшие чистим, чтобы таблица не росла бесконечно.
+  await db('DELETE FROM chat_bans WHERE until < $1', [now]).catch(() => {});
+}
+
+
 // Чаты клубов
 const CLUB_CHAT_MAX = 30;
 
@@ -137,6 +169,7 @@ async function loadTournamentChats() {
       id: row.id, username: row.username, role: row.role,
       message: row.message, timestamp: Number(row.timestamp),
       system: row.is_system || false, muted: row.is_muted || false,
+      shadowHidden: row.shadow_hidden || false,
     });
   }
 }
@@ -145,10 +178,10 @@ async function loadTournamentChats() {
 async function saveTournamentChatMsg(tId, msg) {
   try {
     await db(`
-      INSERT INTO tournament_chat_messages (id, tournament_id, username, role, message, timestamp, is_system, is_muted)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING
+      INSERT INTO tournament_chat_messages (id, tournament_id, username, role, message, timestamp, is_system, is_muted, shadow_hidden)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING
     `, [msg.id, tId, msg.username, msg.role || 'user', msg.message,
-        msg.timestamp, msg.system || false, msg.muted || false]);
+        msg.timestamp, msg.system || false, msg.muted || false, msg.shadowHidden || false]);
     await db(`
       DELETE FROM tournament_chat_messages
       WHERE tournament_id = $1 AND id NOT IN (
@@ -200,6 +233,8 @@ module.exports = {
   loadChat,
   saveChatMsg,
   deleteChatMsg,
+  saveChatBan,
+  loadChatBans,
   CLUB_CHAT_MAX,
   clubChats,
   clubChatBans,

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * ══════════════════════════════════════════════════════════════
+ *
  *  Chess Home — Импорт задач из Lichess Open Puzzle Database
- * ══════════════════════════════════════════════════════════════
+ *
  *
  * КАК ИСПОЛЬЗОВАТЬ:
  *
@@ -281,7 +281,9 @@ async function main() {
     if (csvRow <= OFFSET) { skipped++; continue; }
 
     // Лимит
-    if (imported >= LIMIT) break;
+    // Учитываем размер следующего батча: при --limit 501 --batch 500
+    // проверка по уже обработанным могла импортировать до 1000 задач.
+    if (imported + BATCH_SIZE > LIMIT) break;
 
     // Читаем поля (Lichess может писать и с заглавной, и строчными)
     const lichessId = row.PuzzleId   || row.puzzleid   || '';

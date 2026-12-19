@@ -109,8 +109,9 @@ func TestPgnMeta(t *testing.T) {
 	if result != "1-0" || white != "Marta" || black != "Anna" {
 		t.Fatalf("tags: %s %s %s", result, white, black)
 	}
-	// 2 вхождения [%clk] → 2 полухода
-	if plies != 2 {
+	// F-90: полуходы считаются по SAN-токенам (e4 e5 Nf3 = 3), а не по
+	// количеству тегов [%clk] — часы не обязательны для каждого хода.
+	if plies != 3 {
 		t.Fatalf("plies: %d", plies)
 	}
 	// Fallback: PGN без [%clk] — SAN-токены

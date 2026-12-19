@@ -5,7 +5,18 @@
 
 function getSettings() {
   const defaults = { sounds: true, hints: true, coords: true, animation: true, boardLight: '#f0d9b5', boardDark: '#b58863' };
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem('ch_settings') || '{}') }; } catch { return defaults; }
+  let s;
+  try { s = { ...defaults, ...JSON.parse(localStorage.getItem('ch_settings') || '{}') }; } catch { s = { ...defaults }; }
+  // Легаси-ключи со страницы настроек (ch_sounds и т.п.) подхватываются,
+  // если ch_settings их ещё не содержит.
+  for (const k of ['sounds','hints','coords','animation']) {
+    const v = localStorage.getItem('ch_' + k);
+    if (v !== null) s[k] = v === '1';
+  }
+  const l = localStorage.getItem('ch_board_light'), dk = localStorage.getItem('ch_board_dark');
+  if (l) s.boardLight = l;
+  if (dk) s.boardDark = dk;
+  return s;
 }
 
 function saveSetting(key, value) {

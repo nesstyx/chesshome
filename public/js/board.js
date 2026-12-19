@@ -839,7 +839,7 @@ const chessBoard = (() => {
     }
 
     checkGameStatus();
-    tickClock();
+    if (gameMode !== 'analysis') tickClock();
     render();
 
     if (gameMode === 'analysis') {
@@ -871,8 +871,15 @@ const chessBoard = (() => {
       const promoPref = pm.promotion || 'Q';
       const legalPm = legalPremoves.find(m => m.to === pm.to && (!m.promotion || m.promotion === promoPref))
         || legalPremoves.find(m => m.to === pm.to);
+      // F-123: премув выполняется только в своей активной онлайн-партии
+      // и только если позиция не изменилась (номер полухода совпадает).
       if (legalPm && state.board[pm.from]?.color === playerColor) {
-        setTimeout(() => executeMove(legalPm), 50);
+        const premoveGameId = gameId, premovePly = (state.history || []).length;
+        setTimeout(() => {
+          if (gameId !== premoveGameId || gameMode !== 'online') return;
+          if ((state.history || []).length !== premovePly + 1) return; // позиция ушла
+          executeMove(legalPm);
+        }, 50);
       }
     }
 
@@ -1017,9 +1024,12 @@ const chessBoard = (() => {
     clearInterval(clockInterval);
 
     if (opts && opts.autoStart) {
-      clockRunning = true;
-      clockTickAt = Date.now();
-      clockInterval = setInterval(clockTick_interval, 100);
+      // Пока действует защита первого хода (менее 2 полуходов и есть
+      // дедлайн), сервер основное время не списывает — клиент тоже.
+      const protectedStart = opts.firstMoveDeadline && state.history && state.history.length < 2;
+      clockRunning = !protectedStart;
+      clockTickAt = clockRunning ? Date.now() : null;
+      if (clockRunning) clockInterval = setInterval(clockTick_interval, 100);
     }
     updateClockDisplay();
   }
@@ -1351,10 +1361,12 @@ const chessBoard = (() => {
     toast(T('game.draw_offered_toast', 'Предложение ничьей отправлено'), 'info');
   }
 
-  function clearChatMessages() {
+  function clearChatMessages({ keepStored = false } = {}) {
     const el = document.getElementById('chat-messages');
     if (el) el.innerHTML = '';
-    try { if (gameId) sessionStorage.removeItem('ch_game_chat_' + gameId); } catch {}
+    if (!keepStored) {
+      try { if (gameId) sessionStorage.removeItem('ch_game_chat_' + gameId); } catch {}
+    }
   }
 
   function saveChatToSession(from, message, isMine) {

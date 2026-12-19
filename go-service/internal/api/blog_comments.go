@@ -155,8 +155,11 @@ func (s *API) handleBlogComments(w http.ResponseWriter, r *http.Request) {
 			rrows.Close()
 		}
 		if caller != "" {
-			q2 := `SELECT comment_id, emoji FROM blog_comment_reactions WHERE user_id = $1 AND comment_id IN (` + placeholders + `)`
-			args2 := append([]any{caller}, args...)
+			// $1..$n заняты id комментариев, пользователь уходит в $n+1:
+			// переиспользование placeholders коллизировало с $1 и ломало
+			// загрузку «моей реакции» после каждого обновления страницы.
+			q2 := `SELECT comment_id, emoji FROM blog_comment_reactions WHERE user_id = $1 AND comment_id = ANY($2::text[])`
+			args2 := []any{caller, ids}
 			mrows, err := platform.Query(ctx2, q2, args2...)
 			if err == nil {
 				for mrows.Next() {
@@ -292,9 +295,15 @@ func (s *API) handleBlogCommentCreate(w http.ResponseWriter, r *http.Request) {
 	if !isAdmin {
 		dayStart := shared.LocalMidnight(now())
 		var todayCount int
-		if err := platform.QueryRow(ctx,
-			`SELECT COUNT(*) AS cnt FROM blog_comments WHERE LOWER(author)=$1 AND created_at>=$2 AND deleted=FALSE`,
-			auth.Lower(user.Username), dayStart).Scan(&todayCount); err == nil && todayCount >= 3 {
+		// Удалённые считаются (обход лимита удалением), ошибка COUNT —
+		// fail-closed.
+		if cntErr := platform.QueryRow(ctx,
+			`SELECT COUNT(*) AS cnt FROM blog_comments WHERE LOWER(author)=$1 AND created_at>=$2`,
+			auth.Lower(user.Username), dayStart).Scan(&todayCount); cntErr != nil {
+			logErr("[BlogComments] daily limit:", cntErr)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
+		} else if todayCount >= 3 {
 			platform.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Можно оставить не более 3 комментариев в день. Возвращайтесь завтра!"})
 			return
 		}

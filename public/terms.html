@@ -179,12 +179,12 @@
 </div>
 <div id="toast-container"></div>
 
-<!-- 4.5: разметка и скрипт баннера обновления документов перенесены в /js/header.js -->
+
 
 <script>
 let currentUser=null;
 // 5.3: токен давно в HttpOnly-cookie — браузер прикладывает её сам.
-// apiGet/apiPost — глобальные, из /js/api.js (2А, унификация)
+// apiGet/apiPost — глобальные, из /js/api.js
 // escapeHtml (P0, унификация): общая реализация в /js/utils.js
 function getSettings(){try{return JSON.parse(localStorage.getItem('ch_settings')||'{}');}catch{return{};}}
 function applySettings(){const s=getSettings();if(s.boardLight)document.documentElement.style.setProperty('--board-light',s.boardLight);if(s.boardDark)document.documentElement.style.setProperty('--board-dark',s.boardDark);}

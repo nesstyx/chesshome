@@ -50,14 +50,15 @@ func Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 }
 
 // WithTransaction — аналог withTransaction из server/db.js: одно соединение
-// на весь колбэк, при ошибке автоматический ROLLBACK.
+// на весь колбэк, при ошибке автоматический ROLLBACK. defer покрывает и
+// панику в callback (раньше транзакция оставалась открытой).
 func WithTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback() // no-op после успешного Commit (sql.ErrTxDone)
 	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()

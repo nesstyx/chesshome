@@ -107,26 +107,6 @@ func AuthMiddleware(secret string) func(http.Handler) http.Handler {
 	}
 }
 
-// TokenOnlyMiddleware — порт blogAuthMiddleware/newsAuthMiddleware:
-// токен обязателен и валиден, БД не проверяется.
-func TokenOnlyMiddleware(secret string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := GetAuthToken(r)
-			if token == "" {
-				platform.WriteJSON(w, http.StatusUnauthorized, map[string]any{"error": "Войдите, чтобы выполнить это действие"})
-				return
-			}
-			claims, err := VerifyToken(token, secret)
-			if err != nil {
-				platform.WriteJSON(w, http.StatusUnauthorized, map[string]any{"error": "Неверный токен"})
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(contextWithUser(r.Context(), claims)))
-		})
-	}
-}
-
 // RequireAdmin — порт requireAdmin из core.js (роль admin в БД).
 func RequireAdmin(w http.ResponseWriter, r *http.Request) (*User, bool) {
 	claims := UserFromCtx(r)

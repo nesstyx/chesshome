@@ -89,6 +89,7 @@ module.exports = function registerWorker(socket, socketIP) {
     if (!socket.isWorker || !msg || typeof msg !== 'object') return;
     const job = analyzeJobs.get(msg.jobId);
     if (!job || job.workerSocketId !== socket.id) return;
+    clearTimeout(job.timer);
     const line = sanitizeUciLine(msg.line);
     const requester = io.sockets.sockets.get(job.requesterSocketId);
     if (requester && line) requester.emit('analyze_line', line);
@@ -98,19 +99,39 @@ module.exports = function registerWorker(socket, socketIP) {
   });
 
   // Запрос анализа от обычного посетителя (страница «Анализ»)
-  socket.on('analyze_request', ({ fen, depth }) => {
+  socket.on('analyze_request', (payload) => {
+    // payload обязан быть объектом: socket.emit('analyze_request', null)
+    // с любого неавторизованного сокета ронял процесс Node TypeError'ом.
+    if (!payload || typeof payload !== 'object') return;
+    const { fen, depth } = payload;
     if (typeof fen !== 'string' || fen.length > 100) return;
+    // FEN строго по символьному классу: перевод строки в «startpos\nquit»
+    // проходил проверку длины и позволял инжектить UCI-команды в Stockfish
+    // на машине владельца-воркера.
+    const FEN_SAFE = /^[rnbqkpRNBQKP1-8/]+ [wb] (?:-|K?Q?k?q?) (?:-|[a-h][36]) \d{1,3} \d{1,4}$/;
+    if (!FEN_SAFE.test(fen.trim())) { socket.emit('analyze_unavailable'); return; }
     const safeDepth = Number.isInteger(depth) ? Math.max(1, Math.min(depth, 30)) : 18;
     const w = pickIdleWorker();
     if (!w) { socket.emit('analyze_unavailable'); return; } // клиент сам уйдёт на локальный анализ в браузере
     const jobId = uuidv4();
     w.busy = true;
-    analyzeJobs.set(jobId, { requesterSocketId: socket.id, workerSocketId: w.socket.id });
-    w.socket.emit('worker_job', { jobId, fen, depth: safeDepth });
+    // Таймаут освобождает зависший воркер: без него воркер навсегда
+    // оставался busy=true и анализ становился недоступен всем.
+    const timer = setTimeout(() => {
+      if (analyzeJobs.delete(jobId)) {
+        w.busy = false;
+        w.socket.emit('worker_job_cancel', { jobId });
+        const requester = io.sockets.sockets.get(socket.id);
+        if (requester) requester.emit('analyze_unavailable');
+      }
+    }, 30000);
+    analyzeJobs.set(jobId, { requesterSocketId: socket.id, workerSocketId: w.socket.id, timer });
+    w.socket.emit('worker_job', { jobId, fen: fen.trim(), depth: safeDepth });
   });
   socket.on('analyze_cancel', () => {
     for (const [jobId, job] of analyzeJobs.entries()) {
       if (job.requesterSocketId === socket.id) {
+        clearTimeout(job.timer);
         const w = workers.get(job.workerSocketId);
         if (w) { w.socket.emit('worker_job_cancel', { jobId }); w.busy = false; }
         analyzeJobs.delete(jobId);
@@ -125,6 +146,7 @@ module.exports = function registerWorker(socket, socketIP) {
       // анализ в браузере.
       for (const [jobId, job] of analyzeJobs.entries()) {
         if (job.workerSocketId === socket.id) {
+          clearTimeout(job.timer);
           const requester = io.sockets.sockets.get(job.requesterSocketId);
           if (requester) requester.emit('analyze_unavailable');
           analyzeJobs.delete(jobId);

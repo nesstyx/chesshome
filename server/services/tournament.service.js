@@ -29,6 +29,24 @@ async function loadTournaments() {
       // Межклубные турниры: список команд (id клубов), участвующих в турнире.
       isInterclub: !!row.is_interclub, teamIds: row.team_ids || [],
     });
+    const t = tournaments[tournaments.length - 1];
+    // F-133: createdByIsAdmin — асинхронная БД-проверка при загрузке;
+    // usersCache после рестарта пуст и флаг был неверен для большинства.
+    try {
+      const ar = await db('SELECT role FROM users WHERE username_low = $1', [String(row.created_by || '').toLowerCase()]);
+      t._createdByIsAdmin = ar.rows[0]?.role === 'admin';
+    } catch { t._createdByIsAdmin = false; }
+    // Активные партии живут только в памяти Node. Персистящиеся из БД
+    // waiting/currentGameId после рестарта ссылаются на несуществующие
+    // игры: тик спаривал двух «waiting»-призраков и начислял поражения
+    // офлайн-игрокам, а currentGameId навсегда блокировал игрока.
+    for (const p of (t.participants || [])) {
+      if (!p || typeof p !== 'object') continue;
+      p.waiting = false;
+      p.paused = false;
+      p.currentGameId = null;
+      delete p._resumeOnReconnect;
+    }
   }
 }
 
@@ -140,10 +158,29 @@ function computeTeamStandings(t) {
 }
 
 
+// Единый компаратор участников: сервер и фронтенд раньше сортировали
+// по-разному — показанный победитель мог не совпасть с фактическим.
+function compareParticipants(a, b) {
+  return (
+    (b.score ?? 0) - (a.score ?? 0) ||
+    (b.wins ?? 0) - (a.wins ?? 0) ||
+    (a.losses ?? 0) - (b.losses ?? 0) ||
+    String(a.username).localeCompare(String(b.username), 'en')
+  );
+}
+
 function sanitizeTournament(t) {
   const core = require('../core');
-  const sorted = [...(t.participants || [])].filter(p => !p.anticheatBanned).sort((a, b) => b.score - a.score || b.wins - a.wins);
-  return { ...t, participants: sorted, blacklist: undefined, status: getTournamentStatus(t, Date.now()), createdByIsAdmin: core.usersCache.get((t.createdBy || '').toLowerCase())?.role === 'admin', teams: getInterclubTeamsInfo(t), teamStandings: computeTeamStandings(t) };
+  const sorted = [...(t.participants || [])].filter(p => !p.anticheatBanned).sort(compareParticipants);
+  // Служебные античит-поля не должны утекать участникам.
+  const publicParticipants = sorted.map(p => {
+    const { _acHighAccGames, _resumeOnReconnect, ...pub } = p;
+    return pub;
+  });
+  // F-133: createdByIsAdmin раньше читал usersCache, пустой после рестарта —
+  // теперь флаг подтверждается по БД при загрузке турнира (loadTournaments
+  // прогревает _createdByIsAdmin) и хранится в объекте турнира.
+  return { ...t, participants: publicParticipants, blacklist: undefined, status: getTournamentStatus(t, Date.now()), createdByIsAdmin: t._createdByIsAdmin === true, teams: getInterclubTeamsInfo(t), teamStandings: computeTeamStandings(t) };
 }
 
 
@@ -267,7 +304,16 @@ function startTournamentGame(tournament, p1, p2) {
   };
   gameService.activeGames.set(gameId, game);
   gameService.tournamentGames.set(gameId, game);
-  gameService.markUserInGame(white, gameId); gameService.markUserInGame(black, gameId);
+  // F-96: gameId помечаем на сокетах, реально получивших game_start
+  // (после emit ниже), а не blanket-вызовом на все сокеты пользователя.
+  const markGameSockets = (username) => {
+    const ids = core.usernameToSocketId.get(String(username).toLowerCase());
+    if (!ids) return;
+    for (const sid of ids) {
+      const sock = core.io.sockets.sockets.get(sid);
+      if (sock) { if (!sock._gameIds) sock._gameIds = new Set(); sock._gameIds.add(gameId); }
+    }
+  };
   p1.currentGameId = gameId; p2.currentGameId = gameId;
   const payload = (color, opp, oppRating) => ({
     gameId, color, opponent: opp, opponentRating: oppRating,
@@ -284,6 +330,7 @@ function startTournamentGame(tournament, p1, p2) {
   const bs = core.findSocketByUsername(black);
   if (ws) ws.emit('game_start', payload('white', black, bR));
   if (bs) bs.emit('game_start', payload('black', white, wR));
+  markGameSockets(white); markGameSockets(black);
   gameService.sendHeadToHead(game);
   saveTournament(tournament).catch(() => {});
   core.io.to(`tournament_${tournament.id}`).emit('tournament_update', sanitizeTournament(tournament));
@@ -494,6 +541,7 @@ setInterval(() => {
 // require с game.service.js, и при другом порядке загрузки сосед мог бы
 // захватить исходный объект exports до присвоения — дополняем именно его.
 Object.assign(module.exports, {
+  compareParticipants,
   tournaments,
   loadTournaments,
   saveTournament,

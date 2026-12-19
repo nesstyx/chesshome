@@ -74,6 +74,7 @@
     var b = this.board; b.fill(0);
     var rows = parts[0].split('/');
     if (rows.length !== 8) throw new Error('bad fen');
+    var kingsFound = [0, 0]; // F-68: в валидной позиции ровно по одному королю
     for (var r = 0; r < 8; r++) {
       var f = 0, row = rows[r];
       for (var i = 0; i < row.length; i++) {
@@ -83,12 +84,16 @@
         var t = PIECE_CH.indexOf(low.toUpperCase());
         if (t < 1) throw new Error('bad fen piece');
         var color = ch === low ? BLACK : WHITE;
+        if (t === K) kingsFound[color]++;
         var sq = (7 - r) * 16 + f;
         b[sq] = t | (color << 3);
         if (t === K) this.kingSq[color] = sq;
         f++;
       }
+      // F-68: строка обязана покрывать ровно 8 клеток (8=pawn+7 пустых и т.п.)
+      if (f !== 8) throw new Error('bad fen row width');
     }
+    if (kingsFound[WHITE] !== 1 || kingsFound[BLACK] !== 1) throw new Error('bad fen kings');
     this.side = parts[1] === 'b' ? BLACK : WHITE;
     var c = 0, cs = parts[2] || '-';
     if (cs.indexOf('K') >= 0) c |= 1; if (cs.indexOf('Q') >= 0) c |= 2;
@@ -487,11 +492,17 @@
   function quiesce(pos, alpha, beta, ply) {
     nodes++; checkTime();
     if (stopFlag) return 0;
+    // F-68: сторона под шахом обязана отвечать — stand-pat недопустим,
+    // ищем ВСЕ легальные ответы (включая тихие ходы короля/блокировки).
+    var inCheck = pos.inCheck();
     var stand = evaluate(pos);
-    if (stand >= beta) return stand;
-    if (stand > alpha) alpha = stand;
-    if (ply > 40) return stand;
-    var moves = orderMoves(pos, pos.genMoves(true), 0, ply), us = pos.side;
+    if (!inCheck) {
+      if (stand >= beta) return stand;
+      if (stand > alpha) alpha = stand;
+    }
+    if (ply > 40) return inCheck ? evaluate(pos) : stand;
+    // под шахом — полный список ходов, иначе только взятия
+    var moves = orderMoves(pos, pos.genMoves(!inCheck), 0, ply), us = pos.side;
     for (var i = 0; i < moves.length; i++) {
       var m = moves[i];
       pos.makeMove(m);
@@ -502,6 +513,7 @@
       if (sc >= beta) return sc;
       if (sc > alpha) alpha = sc;
     }
+    if (inCheck && moves.length === 0) return -MATE + ply; // мат в quiescence
     return alpha;
   }
 

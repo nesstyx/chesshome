@@ -31,6 +31,8 @@ type Client struct {
 	enabled bool
 	// Ограничение числа параллельных горутин доставки автомод-событий.
 	automodSem chan struct{}
+	// Очередь синхронизации кэшей Node (syncAsync).
+	syncSem chan struct{}
 
 	mu       sync.RWMutex
 	online   map[string]bool // username (исходный регистр) -> true
@@ -45,6 +47,7 @@ func New(nodeURL, secret string) *Client {
 		enabled:    secret != "",
 		online:     map[string]bool{},
 		automodSem: make(chan struct{}, 64),
+		syncSem:    make(chan struct{}, 128),
 	}
 	if !c.enabled {
 		log.Println("[bridge] INTERNAL_BRIDGE_SECRET не задан: presence-мост и синхронизация кэшей Node отключены")
@@ -137,10 +140,15 @@ func (c *Client) StartPresencePoller(stop <-chan struct{}) {
 }
 
 // IsOnline — точное сравнение как onlineUsers.has(username) в Node
-// (регистр сохраняется Node-стороной).
+// (регистр сохраняется Node-стороной). Список старше 15 секунд считается
+// протухшим: при недоступности Node последний снапшот «онлайна» раньше
+// жил вечно и закрытый час назад браузер оставался «онлайн».
 func (c *Client) IsOnline(username string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	if time.Since(c.onlineTS) > 15*time.Second {
+		return false
+	}
 	return c.online[username]
 }
 
@@ -176,28 +184,60 @@ func (c *Client) AutomodRecord(ev AutomodEvent) {
 }
 
 // ── Синхронизация кэшей Node (BotModerator, filterVisible-источники) ──
+// Асинхронно через ограниченную очередь: синхронный POST с таймаутом 3с
+// после записи в БД задерживал ответ пользователю, а при недоступном Node
+// событие терялось без повтора.
+
+func (c *Client) syncAsync(path string, payload any) {
+	if !c.enabled {
+		return
+	}
+	select {
+	case c.syncSem <- struct{}{}:
+		go func() {
+			defer func() { <-c.syncSem }()
+			// Три попытки с нарастающим интервалом.
+			for i := 0; i < 3; i++ {
+				if c.post(path, payload) {
+					return
+				}
+				time.Sleep(time.Duration(i+1) * 500 * time.Millisecond)
+			}
+			log.Printf("[bridge] sync %s не доставлен", path)
+		}()
+	default:
+		log.Printf("[bridge] sync %s отброшен: очередь полна", path)
+	}
+}
+
+// SyncUserInvalidate — сброс usersCache(username) в Node после точечного
+// UPDATE в Go (emoji/bio): иначе вечный кэш Node затирал правки при
+// следующем saveUser().
+func (c *Client) SyncUserInvalidate(username string) {
+	c.syncAsync("/internal/sync/user-invalidate", map[string]any{"username": username})
+}
 
 func (c *Client) SyncBlogPost(post any) {
-	c.post("/internal/sync/blog-post", map[string]any{"post": post})
+	c.syncAsync("/internal/sync/blog-post", map[string]any{"post": post})
 }
 func (c *Client) SyncBlogPostDeleted(id string) {
-	c.post("/internal/sync/blog-post-deleted", map[string]any{"id": id})
+	c.syncAsync("/internal/sync/blog-post-deleted", map[string]any{"id": id})
 }
 func (c *Client) SyncNewsPost(post any) {
-	c.post("/internal/sync/news-post", map[string]any{"post": post})
+	c.syncAsync("/internal/sync/news-post", map[string]any{"post": post})
 }
 func (c *Client) SyncNewsPostDeleted(id string) {
-	c.post("/internal/sync/news-post-deleted", map[string]any{"id": id})
+	c.syncAsync("/internal/sync/news-post-deleted", map[string]any{"id": id})
 }
 func (c *Client) SyncForumThread(t any) {
-	c.post("/internal/sync/forum-thread", map[string]any{"thread": t})
+	c.syncAsync("/internal/sync/forum-thread", map[string]any{"thread": t})
 }
 func (c *Client) SyncForumThreadDeleted(id string) {
-	c.post("/internal/sync/forum-thread-deleted", map[string]any{"id": id})
+	c.syncAsync("/internal/sync/forum-thread-deleted", map[string]any{"id": id})
 }
 func (c *Client) SyncForumReply(r any) {
-	c.post("/internal/sync/forum-reply", map[string]any{"reply": r})
+	c.syncAsync("/internal/sync/forum-reply", map[string]any{"reply": r})
 }
 func (c *Client) SyncForumReplyDeleted(id string) {
-	c.post("/internal/sync/forum-reply-deleted", map[string]any{"id": id})
+	c.syncAsync("/internal/sync/forum-reply-deleted", map[string]any{"id": id})
 }

@@ -296,24 +296,41 @@ function updateLangButtons() {
   document.getElementById('lang-btn-de')?.classList.toggle('active', cur === 'de');
 }
 
-// apiGet/apiPost — глобальные, из /js/api.js (2А, унификация)
+// apiGet/apiPost — глобальные, из /js/api.js
 
 function updateHeaderUI() { if (window.CH) CH.setCurrentUser(currentUser); }
 
 // ── Настройки игры ────────────────────────────────────────────
+// Единое хранилище ch_settings (его читает приложение в app/settings.js);
+// плоские ch_* дублируются для обратной совместимости. Раньше страница
+// писала только ch_*, а приложение читало ch_settings — тумблеры не
+// влияли ни на игру, ни на анализ.
+function getSettings() {
+  const d = { sounds: true, hints: true, coords: true, animation: true, boardLight: '#f0d9b5', boardDark: '#b58863', home3d: true, newyear: true, ny_garland: true, ny_snow: true };
+  try { Object.assign(d, JSON.parse(localStorage.getItem('ch_settings') || '{}')); } catch {}
+  for (const k of Object.keys(d)) {
+    const v = localStorage.getItem('ch_' + k);
+    if (v !== null) d[k] = v === '1';
+  }
+  const l = localStorage.getItem('ch_board_light'), dk = localStorage.getItem('ch_board_dark');
+  if (l) d.boardLight = l;
+  if (dk) d.boardDark = dk;
+  return d;
+}
+
 function saveSetting(key, value) {
+  const s = getSettings();
+  s[key] = value;
+  localStorage.setItem('ch_settings', JSON.stringify(s));
   localStorage.setItem('ch_' + key, value ? '1' : '0');
   toast(CH_I18N.t('settings.toast_saved'), 'success');
 }
 
 function loadSettings() {
-  const defaults = { sounds: true, hints: true, coords: true, animation: true, home3d: true,
-                     newyear: true, ny_garland: true, ny_snow: true };
-  for (const [key, def] of Object.entries(defaults)) {
-    const stored = localStorage.getItem('ch_' + key);
-    const val = stored === null ? def : stored === '1';
+  const st = getSettings();
+  for (const key of ['sounds','hints','coords','animation','home3d','newyear','ny_garland','ny_snow']) {
     const el = document.getElementById('set-' + key);
-    if (el) el.checked = val;
+    if (el) el.checked = st[key] !== false;
   }
   syncNySettings();
   applyNyTexts();
@@ -365,12 +382,15 @@ function syncNySettings() {
 document.addEventListener('ch-lang-changed', applyNyTexts);
 
 function setBoardTheme(light, dark) {
+  const st = getSettings();
+  st.boardLight = light; st.boardDark = dark;
+  localStorage.setItem('ch_settings', JSON.stringify(st));
   localStorage.setItem('ch_board_light', light);
   localStorage.setItem('ch_board_dark', dark);
   toast(CH_I18N.t('settings.toast_board_theme_saved'), 'success');
 }
 
-// ── Эмодзи: массив EMOJIS вынесен в общий /js/emojis.js (4.2) ──
+// ── Эмодзи: массив EMOJIS вынесен в общий /js/emojis.js ──
 
 
 function closeModalEmoji() {

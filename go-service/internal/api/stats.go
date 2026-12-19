@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"sync"
@@ -84,7 +85,9 @@ func (s *API) handleStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *API) buildStats(r *http.Request) (map[string]any, error) {
-	ctx, cancel := dbCtx(r)
+	// Собственный контекст без привязки к r.Context() первого клиента:
+	// закрытие вкладки лидера отменяло пересборку для всех ожидающих.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	var users, games, dm, chat, clubChat, blogPosts, blogComments, blogLikes, blogViews int
@@ -115,35 +118,53 @@ func (s *API) buildStats(r *http.Request) (map[string]any, error) {
 		}
 	}
 
-	var topRating, topPuzzle, topGames, gamesByTC, gamesByResult, regByDay, gamesByDay *sql.Rows
-	if topRating, err = platform.Query(ctx, "SELECT username, rating FROM users ORDER BY rating DESC LIMIT 5"); err != nil {
+	// Каждый набор читается сразу и закрывается: раньше все 7 *sql.Rows
+	// открывались до начала чтения и держали по соединению из пула.
+	queryKV := func(q string) ([]map[string]any, error) {
+		rows, err := platform.Query(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := []map[string]any{}
+		for rows.Next() {
+			var k string
+			var v int64
+			if err := rows.Scan(&k, &v); err != nil {
+				return nil, err
+			}
+			out = append(out, map[string]any{"k": k, "v": v})
+		}
+		return out, rows.Err()
+	}
+	topRating, err := queryKV("SELECT username, rating FROM users ORDER BY rating DESC LIMIT 5")
+	if err != nil {
 		return nil, err
 	}
-	defer topRating.Close()
-	if topPuzzle, err = platform.Query(ctx, "SELECT username, puzzle_rating FROM users WHERE puzzle_attempted > 0 ORDER BY puzzle_rating DESC LIMIT 5"); err != nil {
+	topPuzzle, err := queryKV("SELECT username, puzzle_rating FROM users WHERE puzzle_attempted > 0 ORDER BY puzzle_rating DESC LIMIT 5")
+	if err != nil {
 		return nil, err
 	}
-	defer topPuzzle.Close()
-	if topGames, err = platform.Query(ctx, "SELECT username, games_played FROM users ORDER BY games_played DESC LIMIT 5"); err != nil {
+	topGames, err := queryKV("SELECT username, games_played FROM users ORDER BY games_played DESC LIMIT 5")
+	if err != nil {
 		return nil, err
 	}
-	defer topGames.Close()
-	if gamesByTC, err = platform.Query(ctx, "SELECT time_control, COUNT(*) as cnt FROM games WHERE time_control IS NOT NULL GROUP BY time_control ORDER BY cnt DESC LIMIT 8"); err != nil {
+	gamesByTC, err := queryKV("SELECT time_control, COUNT(*) as cnt FROM games WHERE time_control IS NOT NULL GROUP BY time_control ORDER BY cnt DESC LIMIT 8")
+	if err != nil {
 		return nil, err
 	}
-	defer gamesByTC.Close()
-	if gamesByResult, err = platform.Query(ctx, "SELECT result, COUNT(*) as cnt FROM games GROUP BY result"); err != nil {
+	gamesByResult, err := queryKV("SELECT result, COUNT(*) as cnt FROM games GROUP BY result")
+	if err != nil {
 		return nil, err
 	}
-	defer gamesByResult.Close()
-	if regByDay, err = platform.Query(ctx, "SELECT DATE(to_timestamp(created_at/1000))::text as day, COUNT(*) as cnt FROM users WHERE created_at > extract(epoch from now()-interval '30 days')*1000 GROUP BY day ORDER BY day ASC"); err != nil {
+	regByDay, err := queryKV("SELECT DATE(to_timestamp(created_at/1000))::text as day, COUNT(*) as cnt FROM users WHERE created_at > extract(epoch from now()-interval '30 days')*1000 GROUP BY day ORDER BY day ASC")
+	if err != nil {
 		return nil, err
 	}
-	defer regByDay.Close()
-	if gamesByDay, err = platform.Query(ctx, "SELECT DATE(to_timestamp(ended_at/1000))::text as day, COUNT(*) as cnt FROM games WHERE ended_at > extract(epoch from now()-interval '30 days')*1000 GROUP BY day ORDER BY day ASC"); err != nil {
+	gamesByDay, err := queryKV("SELECT DATE(to_timestamp(ended_at/1000))::text as day, COUNT(*) as cnt FROM games WHERE ended_at > extract(epoch from now()-interval '30 days')*1000 GROUP BY day ORDER BY day ASC")
+	if err != nil {
 		return nil, err
 	}
-	defer gamesByDay.Close()
 
 	var mostWinsUser string
 	var mostWinsVal int
@@ -165,8 +186,20 @@ func (s *API) buildStats(r *http.Request) (map[string]any, error) {
 		mostWins = map[string]any{"username": mostWinsUser, "wins": mostWinsVal}
 	}
 
+	// Дата основания: самый старый аккаунт в БД, но не позже константы
+	// 30.03.2026. Хардкод в будущем давал отрицательный daysAlive до этой
+	// даты и «0» вечно после — а реальная дата легко берётся из users.
 	founded := time.Date(2026, time.March, 30, 0, 0, 0, 0, time.UTC)
+	var firstUser int64
+	if err := platform.QueryRow(ctx, `SELECT COALESCE(MIN(created_at), 0) FROM users`).Scan(&firstUser); err == nil && firstUser > 0 {
+		if t := time.UnixMilli(firstUser); t.Before(founded) {
+			founded = t
+		}
+	}
 	daysAlive := int64(time.Since(founded).Hours() / 24) // Math.floor
+	if daysAlive < 0 {
+		daysAlive = 0
+	}
 
 	puzzleSuccessRate := 0
 	if puzzleAttempts > 0 {
@@ -190,16 +223,16 @@ func (s *API) buildStats(r *http.Request) (map[string]any, error) {
 			"puzzleAttempts": puzzleAttempts, "puzzleSolved": puzzleSolved,
 		},
 		"leaders": map[string]any{
-			"rating":   collectKVRows(topRating, "username", "rating"),
-			"puzzle":   collectKVRows(topPuzzle, "username", "puzzle_rating"),
-			"games":    collectKVRows(topGames, "username", "games_played"),
+			"rating":   kvToRows(topRating, "username", "rating"),
+			"puzzle":   kvToRows(topPuzzle, "username", "puzzle_rating"),
+			"games":    kvToRows(topGames, "username", "games_played"),
 			"mostWins": mostWins,
 		},
 		"charts": map[string]any{
-			"gamesByTC":     collectKVRows(gamesByTC, "time_control", "cnt"),
-			"gamesByResult": collectKVRows(gamesByResult, "result", "cnt"),
-			"regByDay":      collectDayRows(regByDay),
-			"gamesByDay":    collectDayRows(gamesByDay),
+			"gamesByTC":     kvToRows(gamesByTC, "time_control", "cnt"),
+			"gamesByResult": kvToRows(gamesByResult, "result", "cnt"),
+			"regByDay":      dayToRows(regByDay),
+			"gamesByDay":    dayToRows(gamesByDay),
 		},
 		"misc": map[string]any{
 			"avgGameMoves": avgGameMoves, "puzzleSuccessRate": puzzleSuccessRate,
@@ -207,33 +240,24 @@ func (s *API) buildStats(r *http.Request) (map[string]any, error) {
 	}, nil
 }
 
-// collectKVRows — rows в JSON в виде {username, rating} и т.п. — ключи
-// совпадают с именами колонок SQL (Node отдаёт rows как есть).
-func collectKVRows(rows *sql.Rows, k1, k2 string) []map[string]any {
+// kvToRows — []{k,v} в JSON вида {username, rating}: ключи совпадают с
+// именами колонок SQL (Node отдаёт rows как есть).
+func kvToRows(list []map[string]any, k1, k2 string) []map[string]any {
 	out := []map[string]any{}
-	for rows.Next() {
-		var v1 string
-		var v2 int64
-		if err := rows.Scan(&v1, &v2); err != nil {
-			break
-		}
-		out = append(out, map[string]any{k1: v1, k2: v2})
+	for _, kv := range list {
+		out = append(out, map[string]any{k1: kv["k"], k2: kv["v"]})
 	}
 	return out
 }
 
-// collectDayRows — день из DATE(...)::text ('2026-05-01') сериализуем как
-// ISO-строку с нулевой меткой ('2026-05-01T00:00:00.000Z') — так её отдаёт
-// Express для pg-даты при UTC-сервере.
-func collectDayRows(rows *sql.Rows) []map[string]any {
+// День из DATE(...)::text ('2026-05-01') сериализуем как ISO-строку с
+// нулевой меткой — так её отдавал Express для pg-даты при UTC-сервере.
+func dayToRows(list []map[string]any) []map[string]any {
 	out := []map[string]any{}
-	for rows.Next() {
-		var day string
-		var cnt int
-		if err := rows.Scan(&day, &cnt); err != nil {
-			break
-		}
-		out = append(out, map[string]any{"day": day + "T00:00:00.000Z", "cnt": cnt})
+	for _, kv := range list {
+		day, _ := kv["k"].(string)
+		out = append(out, map[string]any{"day": day + "T00:00:00.000Z", "cnt": kv["v"]})
 	}
 	return out
 }
+

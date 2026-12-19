@@ -24,7 +24,15 @@ app.all('/api/ping',         (req, res) => res.status(200).end());
 app.get('/api/online/users', (req, res) => {
   const list = [...onlineUsers].map(username => {
     const u = usersCache.get(username.toLowerCase());
-    return u ? { username: u.username, rating: u.rating, role: u.role || 'user', vip: isVip(u) } : { username, rating: null, role: 'user', vip: false };
+    // Поля, по которым сортирует и рисует online.html: games_played и
+    // puzzle-метрики раньше отсутствуют — сортировка «по задачам/партиям»
+    // не работала вовсе.
+    return u ? {
+      username: u.username, rating: u.rating, role: u.role || 'user', vip: isVip(u),
+      games_played: u.gamesPlayed || 0,
+      puzzles_rating: u.puzzle_rating ?? 1200,
+      puzzles_solved: u.puzzle_solved ?? 0,
+    } : { username, rating: null, role: 'user', vip: false, games_played: 0, puzzles_rating: 1200, puzzles_solved: 0 };
   }).sort((a, b) => {
     if (a.role === 'admin' && b.role !== 'admin') return -1;
     if (b.role === 'admin' && a.role !== 'admin') return 1;

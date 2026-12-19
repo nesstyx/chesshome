@@ -52,7 +52,6 @@ if (typeof window !== 'undefined') {
 }
 
 // ФИЛЬТР ЧАТА (мат / спам) — единая реализация.
-// Раньше логика дублировалась: в app.js (лобби) и локально в clubs.html
 // (clubChatBadWords/chatNorm/chatHasBad). Теперь одна — здесь.
 
 // Мат / реальные ругательства. Генерические оскорбления ("дебил","идиот",
@@ -77,16 +76,18 @@ var MAT_WORDS = [
 // пробелов и точек: "к а з и н о", "т . м е" и т.п. Ложных срабатываний
 // на обычные слова тут не бывает (это не мат-корни).
 var SPAM_WORDS = [
-  'казино','casino','ставки','ставка','bet','букмекер',
+  // Голые подстроки 'bet'/'tme'/'http' убраны: ловили «better», «let me»,
+  // «statement». Остались явные маркеры с разделителем.
+  'казино','casino','букмекер',
   '1xbet','melbet','parimatch','fonbet',
   'aviator','crash',
-  'выигрыш','джекпот','бонус','бонусы','промокод','депозит',
-  'фриспины','free spin',
-  'прогноз','договорной матч',
-  'http://','https://','www.',
-  't.me','telegram','discord','discord.gg',
-  'vk.com','instagram.com','tiktok.com',
-  'легкие деньги', 'http','https','www','tme','discordgg'
+  'джекпот','промокод',
+  'фриспины','freespin',
+  'договорнойматч',
+  'https://','http://','www.',
+  't.me/','telegram.me/','discord.gg/','discord.com/invite/',
+  'vk.com/','instagram.com/','tiktok.com/',
+  'легкиеденьги'
 ];
 
 // Замены букв/цифр для обхода фильтра (leetspeak) — без удаления
@@ -146,7 +147,8 @@ function containsBadWords(text) {
  */
 function formatDate(ts) {
   const i18n = (typeof window !== 'undefined') ? window.CH_I18N : null;
-  const locale = (i18n && i18n.getLang && i18n.getLang() === 'en') ? 'en-US' : 'ru-RU';
+  const lang = i18n && i18n.getLang ? i18n.getLang() : 'ru';
+  const locale = lang === 'en' ? 'en-US' : lang === 'de' ? 'de-DE' : 'ru-RU';
   return new Date(ts).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
@@ -170,9 +172,9 @@ function relativeTime(ts) {
   if (d.toDateString() === now.toDateString()) {
     return d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
   }
-  const days = Math.floor((now - d) / 86400000);
-  if (days === 1) return 'вчера';
-  if (days < 7) return d.toLocaleDateString('ru', { weekday: 'short' });
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return 'вчера';
+  if (now - d < 7 * 86400000) return d.toLocaleDateString('ru', { weekday: 'short' });
   return d.toLocaleDateString('ru', { day: '2-digit', month: '2-digit' });
 }
 

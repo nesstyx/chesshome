@@ -1993,7 +1993,7 @@
 <body>
 
   <div id="ch-onboarding">
-  <!-- Фигуры на фоне: общий компонент .ch-float-* из /css/main.css (2Е).
+  <!-- Фигуры на фоне: общий компонент .ch-float-* из /css/main.css.
        Показ — только на ПК (.ch-float-decor--desktop), позиционирование —
        инлайн (раньше — nth-child-правила). -->
   <div class="ch-float-decor ch-float-decor--abs ch-float-decor--desktop">
@@ -2718,12 +2718,7 @@
   <!-- Профиль загружается как отдельная страница -->
 </div>
 
-<!-- 5.5: брошенные блоки #profile-auth-required и #profile-notfound УДАЛЕНЫ —
-     они остались вне #page-profile в корне разметки, а просмотр профилей
-     полностью перенесён в public/profile.html. -->
 
-    </div>
-  </div>
 
 
   <div id="page-admin" class="page">
@@ -2945,8 +2940,7 @@
 </div>
 
 <div id="page-puzzles" class="page">
-    <!-- 5.6: был инлайн-паддинг 930px сверху, компенсируемый top:-900px в CSS.
-         Стандартный отступ: -->
+    
     <div class="center" style="padding:40px 24px;max-width:1100px;margin:0 auto">
       <div class="page-header">
         <h1 data-i18n="puzzles.title">🧩 Задачи</h1>
@@ -3106,7 +3100,7 @@
 
 <div id="toast-container"></div>
 
-<!-- 4.5: разметка и скрипт баннера обновления документов перенесены в /js/header.js -->
+
 
 
 <div id="rejoin-banner" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:9999;background:linear-gradient(135deg,#1a2a1a,#1e3a1e);border:1px solid #2ecc71;border-radius:14px;padding:14px 22px;box-shadow:0 8px 32px rgba(0,0,0,0.5);align-items:center;gap:14px;min-width:300px;max-width:90vw">
@@ -4194,10 +4188,9 @@ window.__pzLbMode = (function(){ try { return localStorage.getItem('pzLbMode') =
 
 </script>
 
-<script src="/js/ping-widget.js"></script>
-
-<!-- 3.1: /js/storm.js УДАЛЁН (дубль движка Puzzle Storm; единственная точка
-     входа мини-игры — storm.html со встроенным скриптом). -->
+<!-- ping-widget.js подключён один раз выше; второй экземпляр пинговал
+     сервер каждые 5 с и вешал второй MutationObserver. -->
+<!-- storm.js удалён (дубль движка Puzzle Storm; точка входа — storm.html). -->
 
 
 <script>
@@ -4512,7 +4505,7 @@ function nextOnboardSlide() {
       const data = await res.json();
 
       if (data.error) {
-        list.innerHTML = `<div style="color:var(--red)">${data.error}</div>`;
+        list.innerHTML = `<div style="color:var(--red)">${escapeHtml(data.error)}</div>`;
         return;
       }
 
@@ -5092,3 +5085,4 @@ function toggleFaq(btn) {
 // ══ NEW YEAR — END ══
 </script>
 </body>
+</html>

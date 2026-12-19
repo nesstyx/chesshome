@@ -14,9 +14,14 @@ const {
 } = require('../core');
 
 module.exports = function register(app) {
+// Единый enum причин жалоб: форма и админка раньше расходились (cheating/
+// stalling против cheat/disconnect), сервер не ограничивал список вовсе.
+const REPORT_REASONS = ['cheating', 'stalling', 'disconnect', 'spam', 'abuse', 'other'];
+
 app.post('/api/report', authMiddleware, rateLimit(limiterStrict), async (req, res) => {
   const { targetUsername, reason, details } = req.body;
   if (!targetUsername || !reason) return res.status(400).json({ error: 'Укажите причину' });
+  if (!REPORT_REASONS.includes(String(reason))) return res.status(400).json({ error: 'Недопустимая причина' });
   
   const target = await getUser((targetUsername || '').toLowerCase());
   if (!target) return res.status(404).json({ error: 'Не найден' });
@@ -77,6 +82,9 @@ async function handleUpdateReportStatus(req, res) {
   await requireAdmin(req, res, async () => {
     try {
       const status = req.body.status || 'reviewed';
+      if (!['new', 'reviewed', 'resolved'].includes(status)) {
+        return res.status(400).json({ error: 'Недопустимый статус' });
+      }
       const r = await db('UPDATE reports SET status=$1, reviewed_by=$2, reviewed_at=$3 WHERE id=$4',
         [status, req.user.username, Date.now(), req.params.reportId]);
       if (r.rowCount === 0) {
@@ -86,7 +94,7 @@ async function handleUpdateReportStatus(req, res) {
       res.json({ ok: true });
     } catch (e) {
       console.error('[Reports PATCH]', e.message);
-      res.status(500).json({ error: 'Ошибка обновления статуса: ' + e.message });
+      res.status(500).json({ error: 'Ошибка обновления статуса' });
     }
   });
 }
