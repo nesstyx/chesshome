@@ -39,7 +39,9 @@ Environment=TRUST_PROXY=1
 # Усиленные ограничения (сервис не должен иметь прав ни на что лишнее)
 ProtectSystem=strict
 ReadOnlyPaths=/opt/chesshome
-ReadWritePaths=/opt/chesshome/public/uploads
+# «-»: каталог может не существовать при первом старте.
+ReadWritePaths=-/opt/chesshome/public/uploads
+ExecStartPre=/bin/mkdir -p /opt/chesshome/public/uploads
 
 [Install]
 WantedBy=multi-user.target

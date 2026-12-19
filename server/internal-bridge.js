@@ -86,6 +86,17 @@ function removeFrom(list, id, idKey) {
   return idx !== -1;
 }
 
+// Инвалидация кэша пользователя в Node после точечного UPDATE в Go
+// (emoji/bio/рейтинги): иначе вечный usersCache продолжал отдавать старые
+// поля, а следующий saveUser() из Node затирал правки пользователя в БД.
+app.post('/internal/sync/user-invalidate', bridgeGuard, (req, res) => {
+  const { username } = req.body || {};
+  if (!username || typeof username !== 'string') return res.status(400).json({ error: 'Нужен username' });
+  const { usersCache } = require('./core');
+  usersCache.delete(username.toLowerCase());
+  res.json({ ok: true });
+});
+
 app.post('/internal/sync/blog-post', bridgeGuard, (req, res) => {
   const { post } = req.body || {};
   upsertInto(blogPosts, post, 'id');

@@ -57,7 +57,7 @@ module.exports = function registerGames(socket) {
     sendHeadToHead(game, socket);   // счёт личных встреч для плашки под доской
   });
 
-  socket.on('make_move', ({ gameId, move }) => {
+  socket.on('make_move', async ({ gameId, move }) => {
     if (!socket.username) return;
     const game = activeGames.get(gameId);
     if (!game) { socket.emit('error', 'Партия не найдена (возможно, уже завершилась)'); return; }
@@ -98,6 +98,32 @@ module.exports = function registerGames(socket) {
       });
       return;
     }
+    // Авторитарные часы: ход проверяется против реального остатка времени
+    // ДО применения. Раньше ход, пришедший между тиками, принимался уже
+    // после просрочки, а формула Math.max(0, остаток - elapsed + inc)
+    // начисляла просрочившему инкремент и позволяла играть дальше.
+    const now = Date.now();
+    if (game.firstMoveDeadline && game.moves.length < 2 && now > game.firstMoveDeadline) {
+      const winner = game.moves.length === 0 ? 'black' : 'white';
+      await endGameAuthoritative(gameId, game, winner, 'timeout_firstmove');
+      return;
+    }
+    if (!(game.firstMoveDeadline && game.moves.length < 2) &&
+        game.lastMoveAt !== null && game.whiteTime !== undefined) {
+      const elapsed = (now - game.lastMoveAt) / 1000;
+      const rem = (pc === 'white' ? game.whiteTime : game.blackTime) - elapsed;
+      if (rem <= 0) {
+        // Флаг уже упал: ход не принимается, партию завершает сервер.
+        if (pc === 'white') game.whiteTime = 0; else game.blackTime = 0;
+        await endGameAuthoritative(gameId, game, pc === 'white' ? 'black' : 'white', 'timeout');
+        return;
+      }
+      // Инкремент начисляется только непросрочившему: сначала списываем
+      // потраченное, прибавка не может вытянуть время из нуля.
+      const inc = (game.berserk && game.berserk[pc]) ? 0 : (game.tcIncrement || 0);
+      if (pc === 'white') game.whiteTime = rem + inc;
+      else                game.blackTime = rem + inc;
+    }
     if (game._board) {
       const moveObj = { from: move.from, to: move.to, promotion: move.promotion || null };
       if (!serverChess.isLegalMove(game._board, moveObj)) {
@@ -114,20 +140,8 @@ module.exports = function registerGames(socket) {
       }
       try { const found = serverChess.findMove(game._board, moveObj); game._board = serverChess.applyMove(game._board, found); } catch (e) { console.warn('[make_move] applyMove error:', e); }
     }
-    const now = Date.now();
     // Любой ход гасит предложение ничьей (как на lichess)
     if (game._drawOffer) game._drawOffer = null;
-    // Пока действует дедлайн первого хода (первые два полухода), основное
-    // время не списывается и инкремент не начисляется — ровно то, что
-    // показывает клиент (часы стартуют со 2-го полного хода).
-    const firstMoveProtected = !!game.firstMoveDeadline && game.moves.length < 2;
-    if (!firstMoveProtected && game.lastMoveAt !== null && game.whiteTime !== undefined) {
-      const elapsed = (now - game.lastMoveAt) / 1000;
-      // Берсерк снимает инкремент только у того, кто его взял
-      const inc = (game.berserk && game.berserk[pc]) ? 0 : (game.tcIncrement || 0);
-      if (pc === 'white') game.whiteTime = Math.max(0, game.whiteTime - elapsed + inc);
-      else                game.blackTime = Math.max(0, game.blackTime - elapsed + inc);
-    }
     if (!game._acMoveTimes)  game._acMoveTimes = { white: [], black: [] };
     if (!game._acSuspect)    game._acSuspect   = { white: 0, black: 0 };
     if (game._acLastMoveAt && game.moves.length > 4) {
@@ -160,6 +174,18 @@ module.exports = function registerGames(socket) {
     const timePayload = { move, gameId, whiteTime: game.whiteTime, blackTime: game.blackTime, serverAt: now, firstMoveDeadline: game.firstMoveDeadline };
     socket.emit('move_confirmed', timePayload);
     if (other) other.emit('opponent_move', timePayload);
+    // Серверная проверка мата/пата сразу после хода: при обрыве связи у
+    // клиента в момент мата партия иначе висит до падения флага.
+    if (game._board) {
+      if (serverChess.isCheckmate(game._board)) {
+        await endGameAuthoritative(gameId, game, pc, 'checkmate');
+        return;
+      }
+      if (serverChess.isStalemate(game._board)) {
+        await endGameAuthoritative(gameId, game, 'draw', 'stalemate');
+        return;
+      }
+    }
   });
 
   socket.on('game_over', async ({ gameId, result, reason, accuracy }) => {
@@ -214,14 +240,16 @@ module.exports = function registerGames(socket) {
     }
 
     // Удаляем сразу — чтобы второй клиент не мог вызвать game_over дважды на ту же игру.
-    // Accuracy: принимаем только числа в диапазоне 0..100 и только по известным ключам.
+    // Accuracy (F-65): значения приходят ОТ КЛИЕНТА и сервером не
+    // пересчитываются — храним с явным признаком userReported, чтобы
+    // потребитель данных (профиль/анализ) знал, что это заявка игрока.
     if (accuracy && typeof accuracy === 'object') {
       const safe = {};
       for (const key of ['white', 'black']) {
         const v = Number(accuracy[key]);
         if (Number.isFinite(v)) safe[key] = Math.max(0, Math.min(100, v));
       }
-      if (Object.keys(safe).length) game.accuracy = safe;
+      if (Object.keys(safe).length) game.accuracy = { ...safe, userReported: true };
     }
     await endGameAuthoritative(gameId, game, norm, reason);
   });
@@ -278,13 +306,29 @@ module.exports = function registerGames(socket) {
     if (!game) return socket.emit('error', 'Партия не найдена (чат недоступен)');
     if (game.white !== socket.username && game.black !== socket.username) return;
     const text = (typeof message === 'string' ? message : '').trim().slice(0, 300); if (!text) return;
-    const opp = game.white === socket.username ? game.black : game.white;
+    // Единые правила с глобальным чатом: теневой бан (сообщение уходит только
+    // автору и админам) и мьют чата — раньше игровой чат их обходил.
+    const _lowName = socket.username.toLowerCase();
+    if (global.chatBans) {
+      const unbanAt = global.chatBans.get(_lowName);
+      if (unbanAt && unbanAt > Date.now()) {
+        return socket.emit('error', 'Вы забанены в чате. Читайте правила платформы.');
+      }
+    }
+    const moderation = require('../moderation');
+    const shadowBanned = moderation.isUserShadowBanned && moderation.isUserShadowBanned(socket.username);
     const msg = { from: socket.username, message: text, gameId, ts: Date.now() };
     if (!game.chatMessages) game.chatMessages = [];
     game.chatMessages.push(msg);
     if (game.chatMessages.length > 100) game.chatMessages.shift();
-    socket.emit('game_chat', msg);
-    const os = findSocketByUsername(opp); if (os) os.emit('game_chat', msg);
+    if (shadowBanned) {
+      // Теневой бан: доставляем только самому автору.
+      socket.emit('game_chat', msg);
+      return;
+    }
+    // Эхо отправителю не нужно — клиент рисует своё сообщение оптимистично.
+    const os = findSocketByUsername(game.white === socket.username ? game.black : game.white);
+    if (os) os.emit('game_chat', msg);
   });
 
   // Соперник вышел из партии — через CLAIM_VICTORY_AFTER_MS после ухода можно объявить победу.

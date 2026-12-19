@@ -21,8 +21,8 @@
   <link rel="icon" href="/img/logo/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script src="/js/vendor/marked.min.js"></script>
+  <script src="/js/vendor/purify.min.js"></script>
   <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{
@@ -494,7 +494,7 @@ function getDevId() {
 }
 const DEVID = getDevId();
 
-// formatDate() — глобальная, из /js/utils.js (2Г, унификация)
+// formatDate() — глобальная, из /js/utils.js
 // Картинки полностью отключены: markdown ![](url) и HTML <img> вырезаются
 marked.use({renderer:{ image(){ return ''; } }});
 function mdRender(text) {
@@ -517,7 +517,7 @@ function toast(msg, type='info') {
 }
 
 // apiGet/apiPost/apiPatch/apiDelete/parseApiResponse — глобальные,
-// из /js/api.js (2А, унификация). Транспорт apiDelete — POST '/delete'
+// из /js/api.js. Транспорт apiDelete — POST '/delete'
 // (WAF режет DELETE; на сервере есть POST-дублёры).
 
 // UTF-8-safe base64, чтобы markdown с кириллицей/эмодзи/спецсимволами
@@ -905,6 +905,9 @@ async function savePost(status) {
     goBack();
   } catch(e) {
     toast(e.message,'error');
+  } finally {
+    // Разблокировка и при успехе: раньше кнопки оставались disabled
+    // до перезагрузки страницы.
     document.getElementById('btn-draft').disabled = false;
     document.getElementById('btn-pub').disabled   = false;
   }
@@ -945,7 +948,7 @@ async function loadComments() {
     renderWriteForm();
     renderComments();
     const label = document.getElementById('cmt-count-label');
-    label.textContent = cmtData.length === 0 ? T('news.no_comments_yet') : TN('news.comment_count', cmtData.length);
+    label.textContent = cmtData.filter(c => !c.deleted).length === 0 ? T('news.no_comments_yet') : TN('news.comment_count', cmtData.filter(c => !c.deleted).length);
   } catch(e) {
     listEl.innerHTML = `<div class="cmt-empty"><div class="ei">⚠️</div><p>${escapeHtml(e.message)}</p></div>`;
   }
@@ -974,7 +977,7 @@ function renderWriteForm() {
 
 function renderComments() {
   const el = document.getElementById('cmt-list');
-  if (cmtData.length === 0) {
+  if (cmtData.filter(c => !c.deleted).length === 0) {
     el.innerHTML = '<div class="cmt-empty"><div class="ei">💬</div><p>' + T('blog.empty.no_comments') + '</p></div>';
     return;
   }
@@ -1101,7 +1104,7 @@ async function submitComment() {
     if (listEl.querySelector('.cmt-empty')) listEl.innerHTML='';
     listEl.appendChild(buildCommentEl(res.comment));
     const label = document.getElementById('cmt-count-label');
-    label.textContent = TN('news.comment_count', cmtData.length);
+    label.textContent = TN('news.comment_count', cmtData.filter(c => !c.deleted).length);
     const cbbCount = document.getElementById('cbb-count');
     const visCount = cmtData.filter(c=>!c.deleted).length;
     if (cbbCount) cbbCount.textContent = visCount > 0 ? visCount : '';
@@ -1145,7 +1148,7 @@ document.addEventListener('ch-lang-changed', () => {
   if (document.getElementById('view-list').style.display !== 'none') renderList();
   if (document.getElementById('view-comments').style.display !== 'none') {
     const label = document.getElementById('cmt-count-label');
-    if (label) label.textContent = cmtData.length === 0 ? T('news.no_comments_yet') : TN('news.comment_count', cmtData.length);
+    if (label) label.textContent = cmtData.filter(c => !c.deleted).length === 0 ? T('news.no_comments_yet') : TN('news.comment_count', cmtData.filter(c => !c.deleted).length);
   }
 });
 

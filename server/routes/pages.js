@@ -8,6 +8,8 @@ const {
   newsPosts,
   sendVersionedHtml,
   LICHESS_TOKEN,
+  rateLimit,
+  limiterStrict,
 } = require('../core');
 
 module.exports = function register(app) {
@@ -17,17 +19,31 @@ module.exports = function register(app) {
 app.get('/', (req, res) => sendVersionedHtml(res, path.join(__dirname, '../../public/index.html')));
  // положите токен в .env
 
-app.get('/api/opening-explorer', async (req, res) => {
+// Публичный прокси к внешнему API: валидация FEN, строгий rate-limit,
+// таймаут и кэш — иначе публичные запросы выжигали квоту LICHESS_API_TOKEN
+// и могли привести к бану IP сервера.
+const EXPLORER_FEN_RE = /^[pnbrqkPNBRQK1-8/]+ [wb] (-|K?Q?k?q?) (-|[a-h][36]) \d{1,3} \d{1,4}$/;
+const explorerCache = new Map(); // fen -> { at, data }
+const EXPLORER_TTL_MS = 60_000;
+app.get('/api/opening-explorer', rateLimit(limiterStrict), async (req, res) => {
   try {
-    const fen = req.query.fen;
+    const fen = String(req.query.fen || '');
     if (!fen) return res.status(400).json({ error: 'fen обязателен' });
+    if (fen.length > 100 || !EXPLORER_FEN_RE.test(fen)) return res.status(400).json({ error: 'Некорректный FEN' });
+
+    const cached = explorerCache.get(fen);
+    if (cached && Date.now() - cached.at < EXPLORER_TTL_MS) return res.json(cached.data);
+    if (explorerCache.size > 500) explorerCache.clear();
 
     const r = await fetch(`https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}`, {
-      headers: LICHESS_TOKEN ? { Authorization: `Bearer ${LICHESS_TOKEN}` } : {}
+      headers: LICHESS_TOKEN ? { Authorization: `Bearer ${LICHESS_TOKEN}` } : {},
+      signal: AbortSignal.timeout(5000),
     });
     if (!r.ok) return res.status(r.status).json({ error: `Lichess API ${r.status}` });
 
-    res.json(await r.json());
+    const data = await r.json();
+    explorerCache.set(fen, { at: Date.now(), data });
+    res.json(data);
   } catch (e) {
     res.status(500).json({ error: 'Ошибка проксирования запроса к Lichess' });
   }

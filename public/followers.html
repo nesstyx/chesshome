@@ -100,15 +100,15 @@
   // куки отправляются автоматически при credentials: 'include'.
 
 
-  // apiGet — глобальная, из /js/api.js (2А, унификация)
+  // apiGet — глобальная, из /js/api.js
 
   async function load() {
     const path = location.pathname;
     const isFollowers = path.includes('/followers/');
     const username = decodeURIComponent(path.split('/').pop());
     document.getElementById('page-title').textContent = isFollowers 
-      ? `Подписчики ${escapeHtml(username)}` 
-      : `Подписки ${escapeHtml(username)}`;
+      ? `Подписчики ${username}` 
+      : `Подписки ${username}`;
     
     try {
       const endpoint = isFollowers ? 'followers' : 'following';
@@ -133,7 +133,7 @@
         </div>
       `).join('');
     } catch (e) {
-      document.getElementById('list-container').innerHTML = `<div class="empty-state">⚠️ Ошибка: ${e.message}</div>`;
+      document.getElementById('list-container').innerHTML = `<div class="empty-state">⚠️ Ошибка: ${escapeHtml(e.message)}</div>`;
     }
   }
 

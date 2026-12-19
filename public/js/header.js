@@ -202,7 +202,7 @@
   }
 
   // ─── ХЕЛПЕРЫ ──────────────────────────────────────────────────────────────
-  // esc — псевдоним общей escapeHtml из /js/utils.js (2Б, унификация):
+  // esc — псевдоним общей escapeHtml из /js/utils.js:
   // локальная копия с ручными replace удалена. utils.js подключён на всех
   // страницах перед header.js.
   const esc = window.escapeHtml;
@@ -1211,7 +1211,7 @@
   window.closeMobileNav  = () => CH.closeMobileNav();
   window.CH = CH;
 
-  // ── Баннер обновления документов (4.5) ───────────────────────────────────
+  // ── Баннер обновления документов ───────────────────────────────────
   const POLICY_VERSION = 'v1.1-2025-06-12';
   window.dismissPolicyBanner = function () {
     try { localStorage.setItem('ch_policy_seen', POLICY_VERSION); } catch {}

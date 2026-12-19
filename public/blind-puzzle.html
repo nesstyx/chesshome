@@ -269,7 +269,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
     try {
       const diff = $('bp-diff').value;
       const q = '/api/blind/puzzle?level=' + S.level + (diff ? '&difficulty=' + diff : '');
-      const d = await api(q);
+      const d = await api(q, { method: 'POST' });
       S.sessionId = d.sessionId; S.startFen = d.fen; S.board = fenToBoard(d.fen);
       S.flipped = (d.fen.split(' ')[1] || 'w') === 'b';
       S.selected = null; S.hl = []; S.wrongSq = null; S.review = null; S.startedLevel = S.level;

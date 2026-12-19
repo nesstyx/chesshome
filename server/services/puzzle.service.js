@@ -357,9 +357,18 @@ async function applyRatedResult(userId, puzzleId, solved) {
 }
 
 // Повторное (нерейтинговое) решение после ошибки: только статус «решено».
+// F-82: агрегаты профиля пересчитываются из фактических попыток, а не
+// остаются смешанными («с первой попытки» vs «когда-либо»).
 async function markSolvedUnrated(userId, puzzleId) {
   const { db } = D();
   await db('UPDATE puzzle_attempts SET correct = true WHERE user_id = $1 AND puzzle_id = $2 AND correct = false', [userId, puzzleId]);
+  // puzzle_solved = число задач, решённых ХОТЯ БЫ раз (когда-либо).
+  await db(`
+    UPDATE users SET puzzle_solved = (
+      SELECT COUNT(*) FROM puzzle_attempts pa
+       WHERE pa.user_id = users.id AND pa.correct = true
+    ) WHERE id = $1
+  `, [userId]);
 }
 
 // Обработка хода игрока.

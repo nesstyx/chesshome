@@ -51,7 +51,7 @@ module.exports = function register(app) {
 app.post('/api/register', 
   rateLimit(limiterRegStrict, 'Слишком много регистраций с вашего IP. Попробуйте позже.'), // 1. Проверяем лимиты по IP
   ipBanMiddleware,                                                                       // 2. Проверяем черный список IP
-  async (req, res) => {                                                                  
+  async (req, res) => {
     const ip = getIP(req);
     const { username, password, _hp } = req.body;
     const deviceId = req.deviceId; // из HttpOnly-cookie, а не от клиента — нельзя подделать/сменить через JS
@@ -90,7 +90,7 @@ app.post('/api/register',
       const normNew = normForSimilarity(username);
       const clash = await db(
         `SELECT username FROM users
-          WHERE translate(regexp_replace(username_low, '[-_.]', '', 'g'), 'іаеорсхв013', 'iaepcxboie') = $1
+          WHERE translate(regexp_replace(username_low, '[-_.]', '', 'g'), 'іаеорсхв013', 'iaeopcxboie') = $1
           LIMIT 1`,
         [normNew]
       );
@@ -130,7 +130,7 @@ app.post('/api/register',
       res.json({ user: sanitizeUser(userData, true) });
     } catch (err) {
       console.error('[Register]', err.message);
-      return res.status(500).json({ error: 'Не удалось создать аккаунт: ' + err.message });
+      return res.status(500).json({ error: 'Не удалось создать аккаунт. Попробуйте позже.' });
     }
   }
 );
@@ -154,20 +154,33 @@ app.post('/api/login',
       return res.status(429).json({ error: `Слишком много неудачных попыток. Попробуйте через ${Math.max(waitMin, 1)} мин.` });
     }
     // Анти-распределённый брутфорс: суммарно 30 неудач с разных IP за 15 минут
-    // лочат ник целиком (bcrypt делает такой перебор бессмысленным).
+    // лочат ник для НЕВЕРНЫХ паролей. Правильный пароль проходит всегда —
+    // иначе распределённый атакующий мог намеренно отключать вход жертве,
+    // заваливая её ник неудачными попытками.
     const lockUntil = getUsernameLockUntil(usernameLow);
-    if (lockUntil > Date.now()) {
-      const waitMin = Math.ceil((lockUntil - Date.now()) / 60000);
-      return res.status(429).json({ error: `Аккаунт временно защищён: слишком много неудачных попыток входа. Попробуйте через ${Math.max(waitMin, 1)} мин.` });
-    }
+    const nickLocked = lockUntil > Date.now();
 
     const user = await getUser(usernameLow);
-    if (!user) { bumpLoginFailStreak(usernameLow, loginIP); return res.status(401).json({ error: 'Неверное имя или пароль' }); }
-    if (user.banned) return res.status(403).json({ error: `Заблокирован: ${user.banReason || ''}` });
-    if (!await bcrypt.compare(password, user.passwordHash)) {
+    const dummyHash = '$2b$10$C6UzMDM.H6dfI/f/IKcEeO7ZUbE0f6bB0q3oWJpSjEeJpYWcEIXOe';
+    if (!user) {
+      // Dummy-bcrypt: одинаковое время ответа для существующего и
+      // несуществующего ника не раскрывает перебором, кто зарегистрирован.
+      await bcrypt.compare(password, dummyHash).catch(() => {});
       bumpLoginFailStreak(usernameLow, loginIP);
       return res.status(401).json({ error: 'Неверное имя или пароль' });
     }
+    const passwordOk = await bcrypt.compare(password, user.passwordHash);
+    if (!passwordOk) {
+      bumpLoginFailStreak(usernameLow, loginIP);
+      if (nickLocked) {
+        const waitMin = Math.ceil((lockUntil - Date.now()) / 60000);
+        return res.status(429).json({ error: `Аккаунт временно защищён: слишком много неудачных попыток входа. Попробуйте через ${Math.max(waitMin, 1)} мин.` });
+      }
+      return res.status(401).json({ error: 'Неверное имя или пароль' });
+    }
+    // Бан раскрываем только после проверки пароля — до него сообщение
+    // о блокировке было оракулом существования ника.
+    if (user.banned) return res.status(403).json({ error: `Заблокирован: ${user.banReason || ''}` });
     clearLoginFailStreak(usernameLow, loginIP);
     twins.recordLogin(user.username, loginIP, req.deviceId);
 
@@ -181,7 +194,20 @@ app.post('/api/login',
 });
 
 
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', authMiddleware, (req, res) => {
+  // Рвём и сокет-сессии: cookie чистился, а Socket.IO-подключение
+  // оставалось аутентифицированным до дисконнекта.
+  if (req.user) {
+    const { usernameToSocketId, io } = require('../core');
+    const ids = usernameToSocketId.get(req.user.username.toLowerCase());
+    if (ids) {
+      for (const sid of [...ids]) {
+        const sock = io.sockets.sockets.get(sid);
+        if (sock) sock.disconnect(true);
+      }
+      usernameToSocketId.delete(req.user.username.toLowerCase());
+    }
+  }
   res.clearCookie('ch_token', { ...AUTH_COOKIE_OPTS, maxAge: undefined });
   res.json({ ok: true });
 });
@@ -227,6 +253,15 @@ app.post('/api/account/password', authMiddleware, rateLimit(limiterAuth, 'Сли
     user.passwordHash = await bcrypt.hash(newPassword, 10);
     await saveUser(user);
 
+    // Все сокеты пользователя переподключатся с новым токеном (старые JWT
+    // отозваны меткой ph); рвём их сразу, не дожидаясь дисконнекта.
+    const { usernameToSocketId, io } = require('../core');
+    const ids = usernameToSocketId.get(user.username.toLowerCase());
+    if (ids) for (const sid of [...ids]) {
+      const sock = io.sockets.sockets.get(sid);
+      if (sock) sock.disconnect(true);
+    }
+
     // Обновляем cookie текущей сессии (новый срок 7 дней, новая pwd-метка —
     // все прежние токены от старого пароля больше не принимаются)
     const token = jwt.sign({ userId: user.id, username: user.username, ph: pwdTag(user.passwordHash) }, JWT_SECRET, { expiresIn: '7d' });
@@ -262,7 +297,6 @@ app.post('/api/account/delete', authMiddleware, rateLimit(limiterAuth, 'Слиш
       )
     `);
     await db('INSERT INTO deleted_usernames (username_low, deleted_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.username.toLowerCase(), Date.now()]);
-    await twins.forgetUser(user.username);   // удаляем признаки устройства удалённого аккаунта (privacy.html, 2.4)
 
     await withTransaction(async (client) => {
       const tableExists = async (name) => {
@@ -297,20 +331,32 @@ app.post('/api/account/delete', authMiddleware, rateLimit(limiterAuth, 'Слиш
       }
     });
 
+    // Признаки устройства чистим только после успешного commit — при
+    // падении транзакции они раньше удалялись для живого аккаунта.
+    await twins.forgetUser(user.username);
+
     // Чат-история — вне транзакции (функции core, у них свои запросы)
     await removeUserChatMessages(user.username).catch(() => {});
     // Вычищаем удалённый аккаунт из клубов, турниров и их чатов
     await moderation.applyBanCascade(user.username).catch(() => {});
     usersCache.delete(user.username.toLowerCase());
 
-    const sock = findSocketByUsername(user.username);
-    if (sock) { sock.emit('account_deleted'); sock.disconnect(); }
+    // Рвём ВСЕ сокеты пользователя и чистим cookie (раньше — один сокет,
+    // а cookie оставался в браузере).
+    const { usernameToSocketId, io } = require('../core');
+    const ids = usernameToSocketId.get(user.username.toLowerCase());
+    if (ids) for (const sid of [...ids]) {
+      const sock = io.sockets.sockets.get(sid);
+      if (sock) { sock.emit('account_deleted'); sock.disconnect(true); }
+    }
+    usernameToSocketId.delete(user.username.toLowerCase());
+    res.clearCookie('ch_token', { ...AUTH_COOKIE_OPTS, maxAge: undefined });
 
     console.log(`[DeleteAccount] Аккаунт удалён: ${user.username}`);
     res.json({ ok: true, message: 'Аккаунт удалён' });
   } catch (err) {
     console.error('[DeleteAccount]', err.message);
-    res.status(500).json({ error: 'Ошибка при удалении: ' + err.message });
+    res.status(500).json({ error: 'Ошибка при удалении аккаунта. Попробуйте позже.' });
   }
 });
 

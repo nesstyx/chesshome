@@ -108,11 +108,15 @@ func blogSanitize(p BlogPost, withBody bool) map[string]any {
 
 // ── Загрузка всех постов (в Node это была память blogPosts) ─────────
 
-func (s *API) loadBlogPosts(ctx context.Context) []BlogPost {
-	rows, err := platform.Query(ctx, "SELECT "+blogColumns+" FROM blog_posts ORDER BY created_at DESC")
+// F-30: списки больше не тянут всю таблицу с body — только превью,
+// фильтры/сортировка/пагинация в SQL.
+const blogListColumns = `id, title, LEFT(body, 400) AS body, author, status, views, likes, liked_by, created_at, updated_at, community`
+
+func (s *API) loadBlogPosts(ctx context.Context) ([]BlogPost, error) {
+	rows, err := platform.Query(ctx, "SELECT "+blogListColumns+" FROM blog_posts ORDER BY created_at DESC")
 	if err != nil {
 		logErr("[Blog] load:", err)
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	posts := []BlogPost{}
@@ -124,7 +128,7 @@ func (s *API) loadBlogPosts(ctx context.Context) []BlogPost {
 		}
 		posts = append(posts, p)
 	}
-	return posts
+	return posts, nil
 }
 
 func (s *API) blogAdmin(ctx context.Context, username string) bool {
@@ -164,25 +168,28 @@ func blogCommentRateOK(key string) bool {
 
 func (s *API) registerBlog(mux *http.ServeMux) {
 	strict := platform.RateLimit(s.Limiter.Strict, "")
-	tokenOnly := auth.TokenOnlyMiddleware(s.Cfg.JWTSecret)
+	// Полный AuthMiddleware вместо TokenOnly: tokenOnly проверял только
+	// подпись JWT — старые токены после смены пароля, забаненные и удалённые
+	// аккаунты продолжали создавать/редактировать/удалять контент.
+	authMw := auth.AuthMiddleware(s.Cfg.JWTSecret)
 
 	mux.HandleFunc("GET /api/blog", s.handleBlogList)
 	mux.HandleFunc("GET /api/blog/{id}", s.handleBlogGet)
 
-	mux.Handle("POST /api/blog", strict(tokenOnly(http.HandlerFunc(s.handleBlogCreate))))
-	mux.Handle("PATCH /api/blog/{id}", strict(tokenOnly(http.HandlerFunc(s.handleBlogPatch))))
-	mux.Handle("DELETE /api/blog/{id}", tokenOnly(http.HandlerFunc(s.handleBlogDelete)))
-	mux.Handle("POST /api/blog/{id}/delete", tokenOnly(http.HandlerFunc(s.handleBlogDelete)))
+	mux.Handle("POST /api/blog", strict(authMw(http.HandlerFunc(s.handleBlogCreate))))
+	mux.Handle("PATCH /api/blog/{id}", strict(authMw(http.HandlerFunc(s.handleBlogPatch))))
+	mux.Handle("DELETE /api/blog/{id}", authMw(http.HandlerFunc(s.handleBlogDelete)))
+	mux.Handle("POST /api/blog/{id}/delete", authMw(http.HandlerFunc(s.handleBlogDelete)))
 
-	mux.Handle("POST /api/blog/{id}/like", strict(tokenOnly(http.HandlerFunc(s.handleBlogLike))))
+	mux.Handle("POST /api/blog/{id}/like", strict(authMw(http.HandlerFunc(s.handleBlogLike))))
 
 	mux.HandleFunc("GET /api/blog/{id}/comments", s.handleBlogComments)
-	mux.Handle("POST /api/blog/{id}/comments", strict(tokenOnly(http.HandlerFunc(s.handleBlogCommentCreate))))
-	mux.Handle("DELETE /api/blog/{id}/comments/{cid}", tokenOnly(http.HandlerFunc(s.handleBlogCommentDelete)))
-	mux.Handle("POST /api/blog/{id}/comments/{cid}/delete", tokenOnly(http.HandlerFunc(s.handleBlogCommentDelete)))
-	mux.Handle("PATCH /api/blog/{id}/comments/{cid}", strict(tokenOnly(http.HandlerFunc(s.handleBlogCommentPatch))))
-	mux.Handle("POST /api/blog/{id}/comments/{cid}/react", strict(tokenOnly(http.HandlerFunc(s.handleBlogCommentReact))))
-	mux.Handle("POST /api/blog/{id}/comments/mod", tokenOnly(http.HandlerFunc(s.handleBlogCommentMod)))
+	mux.Handle("POST /api/blog/{id}/comments", strict(authMw(http.HandlerFunc(s.handleBlogCommentCreate))))
+	mux.Handle("DELETE /api/blog/{id}/comments/{cid}", authMw(http.HandlerFunc(s.handleBlogCommentDelete)))
+	mux.Handle("POST /api/blog/{id}/comments/{cid}/delete", authMw(http.HandlerFunc(s.handleBlogCommentDelete)))
+	mux.Handle("PATCH /api/blog/{id}/comments/{cid}", strict(authMw(http.HandlerFunc(s.handleBlogCommentPatch))))
+	mux.Handle("POST /api/blog/{id}/comments/{cid}/react", strict(authMw(http.HandlerFunc(s.handleBlogCommentReact))))
+	mux.Handle("POST /api/blog/{id}/comments/mod", authMw(http.HandlerFunc(s.handleBlogCommentMod)))
 }
 
 // ── GET /api/blog — список ──────────────────────────────────────────
@@ -209,7 +216,12 @@ func (s *API) handleBlogList(w http.ResponseWriter, r *http.Request) {
 	caller := s.viewerName(r)
 	isAdmin := s.blogAdmin(ctx, caller)
 
-	posts := s.loadBlogPosts(ctx)
+	posts, err := s.loadBlogPosts(ctx)
+	if err != nil {
+// F-19: сбой БД больше не маскируется пустым 200.
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+		return
+	}
 
 	var list []BlogPost
 	for _, p := range posts {
@@ -357,6 +369,11 @@ func (s *API) handleBlogGet(w http.ResponseWriter, r *http.Request) {
 				viewerKey = "d:" + did
 			}
 		}
+		// F-101: гость без cookies — стабильный HMAC(IP+UA), а не новый
+		// dev_<uuid> на каждый запрос (накрутка просмотров).
+		if viewerKey == "" {
+			viewerKey = auth.GuestViewKey(r, s.Cfg.JWTSecret)
+		}
 		if viewerKey != "" {
 			res, err := platform.Exec(ctx,
 				`INSERT INTO blog_views (viewer_key,post_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, viewerKey, p.ID)
@@ -457,9 +474,14 @@ func (s *API) handleBlogCreate(w http.ResponseWriter, r *http.Request) {
 	if !isAdmin {
 		dayStart := shared.LocalMidnight(now())
 		var todayCount int
-		if err := platform.QueryRow(ctx,
+		// Ошибка COUNT не игнорируется (fail-open пропускал лимит при сбое БД).
+		if cntErr := platform.QueryRow(ctx,
 			`SELECT COUNT(*) FROM blog_posts WHERE LOWER(author) = $1 AND created_at >= $2`,
-			auth.Lower(user.Username), dayStart).Scan(&todayCount); err == nil && todayCount >= 1 {
+			auth.Lower(user.Username), dayStart).Scan(&todayCount); cntErr != nil {
+			logErr("[Blog] daily limit:", cntErr)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
+		} else if todayCount >= 1 {
 			platform.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Можно публиковать не более 1 статьи в день. Попробуйте завтра!"})
 			return
 		}
@@ -549,23 +571,20 @@ func (s *API) handleBlogPatch(w http.ResponseWriter, r *http.Request) {
 	platform.WriteJSON(w, http.StatusOK, blogSanitize(p, true))
 }
 
+// blogSave — сохранение правок ТОЛЬКО редактируемых полей. Полный upsert
+// всех колонок из снапшота затирал параллельные лайки/просмотры (lost
+// update): пока шло редактирование, просмотры инкрементировались в БД и
+// терялись при сохранении.
 func (s *API) blogSave(ctx context.Context, p *BlogPost) error {
-	var likedBy []byte
-	if len(p.LikedBy) > 0 {
-		likedBy = jsonMarshal(p.LikedBy)
-	} else {
-		likedBy = []byte("[]")
-	}
 	var updatedAt any
 	if p.UpdatedAt != nil {
 		updatedAt = *p.UpdatedAt
 	}
 	_, err := platform.Exec(ctx, `
-		INSERT INTO blog_posts (id, title, body, author, status, views, likes, liked_by, created_at, updated_at, community)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-		ON CONFLICT (id) DO UPDATE SET
-		  title=$2, body=$3, status=$5, views=$6, likes=$7, liked_by=$8, updated_at=$10, community=$11`,
-		p.ID, p.Title, p.Body, p.Author, p.Status, p.Views, p.Likes, string(likedBy), p.CreatedAt, updatedAt, p.Community)
+		UPDATE blog_posts
+		SET title=$2, body=$3, status=$4, updated_at=$5, community=$6
+		WHERE id=$1`,
+		p.ID, p.Title, p.Body, p.Status, updatedAt, p.Community)
 	return err
 }
 
@@ -594,6 +613,11 @@ func (s *API) handleBlogDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = platform.Exec(ctx, `DELETE FROM blog_likes WHERE post_id=$1`, p.ID)
 	_, _ = platform.Exec(ctx, `DELETE FROM blog_views WHERE post_id=$1`, p.ID)
+	// Комментарии, реакции и баны комментариев — тоже, иначе остаются
+	// записи, ссылающиеся на несуществующий пост.
+	_, _ = platform.Exec(ctx, `DELETE FROM blog_comment_reactions WHERE comment_id IN (SELECT id FROM blog_comments WHERE post_id=$1)`, p.ID)
+	_, _ = platform.Exec(ctx, `DELETE FROM blog_comments WHERE post_id=$1`, p.ID)
+	_, _ = platform.Exec(ctx, `DELETE FROM blog_comment_bans WHERE post_id=$1`, p.ID)
 	s.Bridge.SyncBlogPostDeleted(p.ID)
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

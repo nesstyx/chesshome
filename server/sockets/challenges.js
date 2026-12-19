@@ -166,9 +166,11 @@ module.exports = function registerChallenges(socket) {
   socket.on('decline_challenge', (fromSocketId) => {
     if (!socket.username) return;
     if (typeof fromSocketId !== 'string' || fromSocketId.length > 64) return;
-    // Отказ тоже гасит записанное предложение, чтобы его нельзя было
-    // «принять» после отказа в течение TTL.
-    if (socket._directOffers) socket._directOffers.delete(fromSocketId);
+    // Эмит уходит только по реально записанному предложению — иначе любой
+    // мог спамить challenge_declined произвольным сокетам.
+    const hadOffer = socket._directOffers && socket._directOffers.has(fromSocketId);
+    if (!hadOffer) return;
+    socket._directOffers.delete(fromSocketId);
     const fs = io.sockets.sockets.get(fromSocketId);
     if (fs) fs.emit('challenge_declined', socket.username);
   });

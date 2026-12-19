@@ -64,13 +64,20 @@
 
     setActivePage(pageId) {
       _s.activePage = pageId;
+      const norm = (href) => {
+        if (!href) return '';
+        let h = href.split('?')[0].split('#')[0];
+        if (h === '/' || h === '') return '/home';
+        if (!h.startsWith('/')) h = '/' + h;
+        if (h.endsWith('.html')) h = h.slice(0, -5);
+        return h;
+      };
+      const target = norm('/' + pageId);
       document.querySelectorAll('#ch-nav .ch-drop a').forEach(a => {
-        const href = a.getAttribute('href');
-        a.classList.toggle('active', href === '/' + pageId);
+        a.classList.toggle('active', norm(a.getAttribute('href')) === target);
       });
       document.querySelectorAll('#ch-drawer-links .ch-dl-item').forEach(a => {
-        const href = a.getAttribute('href');
-        a.classList.toggle('active', href === '/' + pageId);
+        a.classList.toggle('active', norm(a.getAttribute('href')) === target);
       });
       document.querySelectorAll('#ch-bottom-nav .ch-bn-item').forEach(btn => {
         btn.classList.toggle('active', btn.id === 'ch-bn-' + pageId);
@@ -213,7 +220,10 @@
   window.CH = CH;
 
   // Баннер обновления документов
-  const POLICY_VERSION = 'v1.1-2025-06-12';
+  // F-119: версия синхронизирована с фактическими версиями документов
+  // (privacy — Версия 1.3 от 6 декабря 2026); баннер покажется всем,
+  // кто подтверждал более старую редакцию.
+  const POLICY_VERSION = 'v1.3-2026-12-06';
   window.dismissPolicyBanner = function () {
     try { localStorage.setItem('ch_policy_seen', POLICY_VERSION); } catch {}
     const b = document.getElementById('policy-banner');

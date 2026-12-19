@@ -752,7 +752,7 @@
             <div class="section-card ai-review-card">
               <div class="ai-review-header">
                 <span class="ai-review-logo-wrap" id="ai-review-logo-wrap">
-                  <img class="ai-review-logo" id="ai-review-logo-img" src="/img/logo/favicon.png" alt="ChessHome AI"><!-- 5.2: был относительный ../img/... ломавшийся на /profile/username -->
+                  <img class="ai-review-logo" id="ai-review-logo-img" src="/img/logo/favicon.png" alt="ChessHome AI">
                 </span>
                 <span class="ai-review-title" data-i18n="profile.ai_title">Обзор от AI</span>
               </div>
@@ -890,7 +890,7 @@
     // к ним больше нет, поэтому localStorage/заголовки авторизации на клиенте не нужны.
 
     // safeJson() — глобальная, из /js/utils.js
-    // apiGet/apiPost/apiDelete — глобальные, из /js/api.js (2А, унификация).
+    // apiGet/apiPost/apiDelete — глобальные, из /js/api.js.
     // Локальная apiDelete была объявлена, но ни разу не вызывалась (мёртвый
     // код). Кэш-бастер '_=' удалён вместе с локальной apiGet: как и в SPA,
     // свежесть ответов обеспечивает ETag-ревалидация (как в app.js).
@@ -1185,7 +1185,10 @@
     let gamesOffset = 0, allGames = [];
     async function loadGames(username, limit = 20, append = false) {
       if (!append) { gamesOffset = 0; allGames = []; }
-      const games = await apiGet('/users/' + encodeURIComponent(username) + '/games?limit=' + limit);
+      // offset передаётся и растёт: без него «Загрузить ещё» повторяло
+      // первую страницу, дописывая те же партии.
+      const games = await apiGet('/users/' + encodeURIComponent(username) + '/games?limit=' + limit + '&offset=' + gamesOffset);
+      gamesOffset += games.length;
       allGames = append ? [...allGames, ...games] : games;
       const listEl = document.getElementById('profile-games-list');
       if (!append) listEl.innerHTML = '';
@@ -1347,7 +1350,7 @@ window.loadActivity = loadActivity;
       } catch (e) { console.warn(e); }
     }
 
-    // ── Эмодзи: массив EMOJIS вынесен в общий /js/emojis.js (4.2) ──
+    // ── Эмодзи: массив EMOJIS вынесен в общий /js/emojis.js ──
 
 
     function openEmojiPicker() {
@@ -1680,12 +1683,11 @@ window.loadActivity = loadActivity;
           const sorted = games.filter(g => g.rated !== false).sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
           sorted.slice(0, 99).forEach(g => {
             const isWhite = g.white === user.username;
-            const score = g.result === 'draw' ? 0.5 : (g.result === (isWhite ? 'white' : 'black') ? 1 : 0);
-            const oppR = r + (score === 1 ? -20 : score === 0 ? 20 : 0);
-            const exp = 1 / (1 + Math.pow(10, (oppR - r) / 400));
-            const delta = Math.round(32 * (score - exp));
-            r = Math.max(100, r - delta);
-            hist.unshift(r);
+            // Реальные значения из БД (white/black_rating_after); старые
+            // партии без истории рейтинга пропускаем, а не выдумываем ±20.
+            const after = isWhite ? g.whiteRatingAfter : g.blackRatingAfter;
+            if (after == null) return;
+            hist.unshift(after);
           });
           initRatingChart(hist);
         }

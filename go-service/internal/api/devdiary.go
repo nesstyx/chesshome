@@ -152,7 +152,7 @@ func (s *API) handleDevDiaryReactionsGet(w http.ResponseWriter, r *http.Request)
 		`SELECT emoji, COUNT(*) AS cnt FROM dev_diary_reactions WHERE entry_id=$1 GROUP BY emoji`, entryID)
 	if err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	defer rows.Close()
@@ -208,7 +208,7 @@ func (s *API) handleDevDiaryReact(w http.ResponseWriter, r *http.Request) {
 		if existing == body.Emoji {
 			if _, err := platform.Exec(ctx,
 				`DELETE FROM dev_diary_reactions WHERE entry_id=$1 AND username_low=$2`, entryID, usernameLow); err != nil {
-				platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 				return
 			}
 			platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": true})
@@ -216,7 +216,7 @@ func (s *API) handleDevDiaryReact(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := platform.Exec(ctx,
 			`UPDATE dev_diary_reactions SET emoji=$1 WHERE entry_id=$2 AND username_low=$3`, body.Emoji, entryID, usernameLow); err != nil {
-			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
 		}
 		platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "replaced": true})
@@ -226,7 +226,7 @@ func (s *API) handleDevDiaryReact(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO dev_diary_reactions (entry_id, username_low, emoji, created_at) VALUES ($1,$2,$3,$4)`,
 		entryID, usernameLow, body.Emoji, now().UnixMilli()); err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -251,7 +251,7 @@ func (s *API) handleDevDiaryComments(w http.ResponseWriter, r *http.Request) {
 		`SELECT COUNT(*) AS total FROM dev_diary_comments WHERE entry_id=$1 AND username_low <> ALL($2::text[])`,
 		entryID, hidden).Scan(&total); err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	rows, err := platform.Query(ctx, `
@@ -261,7 +261,7 @@ func (s *API) handleDevDiaryComments(w http.ResponseWriter, r *http.Request) {
 		entryID, limit, offset, hidden)
 	if err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	defer rows.Close()
@@ -271,7 +271,7 @@ func (s *API) handleDevDiaryComments(w http.ResponseWriter, r *http.Request) {
 		var createdAt int64
 		if err := rows.Scan(&id, &entryCol, &username, &content, &createdAt); err != nil {
 			logErr("[DevDiary] scan:", err)
-			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
 		}
 		comments = append(comments, map[string]any{
@@ -301,7 +301,7 @@ func (s *API) handleDevDiaryCommentCreate(w http.ResponseWriter, r *http.Request
 		`SELECT COUNT(*) AS cnt FROM dev_diary_comments WHERE username_low=$1 AND created_at > $2`,
 		auth.Lower(user.Username), dayStart).Scan(&cnt); err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	if cnt >= 5 {
@@ -331,7 +331,7 @@ func (s *API) handleDevDiaryCommentCreate(w http.ResponseWriter, r *http.Request
 		`INSERT INTO dev_diary_comments (id, entry_id, username, username_low, content, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
 		id, entryID, user.Username, auth.Lower(user.Username), strings.TrimSpace(body.Content), ts); err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	platform.WriteJSON(w, http.StatusOK, map[string]any{
@@ -350,7 +350,7 @@ func (s *API) handleDevDiaryCommentDelete(w http.ResponseWriter, r *http.Request
 	}
 	if _, err := platform.Exec(ctx, `DELETE FROM dev_diary_comments WHERE id=$1`, r.PathValue("commentId")); err != nil {
 		logErr("[DevDiary]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -381,12 +381,12 @@ func (s *API) handleDevDiaryCommentBan(w http.ResponseWriter, r *http.Request) {
 		if _, err := platform.Exec(ctx,
 			`INSERT INTO dev_diary_comment_bans (username_low, created_at) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
 			ulow, now().UnixMilli()); err != nil {
-			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
 		}
 	} else {
 		if _, err := platform.Exec(ctx, `DELETE FROM dev_diary_comment_bans WHERE username_low=$1`, ulow); err != nil {
-			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 			return
 		}
 	}

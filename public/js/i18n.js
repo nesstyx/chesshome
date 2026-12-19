@@ -178,18 +178,24 @@
   }
 
   async function init() {
+    // Гарантия onReady даже при полном отказе словарей: раньше необработанная
+    // ошибка загрузки оставляла ready=false и страницы висели пустыми.
     try {
-      dict = await loadDict(currentLang);
-    } catch (e) {
-      console.error(e);
-      if (currentLang !== FALLBACK_LANG) {
-        currentLang = FALLBACK_LANG;
+      try {
         dict = await loadDict(currentLang);
+      } catch (e) {
+        console.error(e);
+        if (currentLang !== FALLBACK_LANG) {
+          currentLang = FALLBACK_LANG;
+          dict = await loadDict(currentLang);
+        }
       }
+    } catch (e) {
+      console.error('i18n: словари недоступны, включаю ключи как есть');
     }
-    applyTranslations();
+    try { applyTranslations(); } catch (e) { console.error('i18n: applyTranslations:', e); }
     ready = true;
-    readyCallbacks.forEach(cb => cb(currentLang));
+    readyCallbacks.forEach(cb => { try { cb(currentLang); } catch (e) { console.error(e); } });
     readyCallbacks.length = 0;
     document.dispatchEvent(new CustomEvent('ch-lang-ready', { detail: { lang: currentLang } }));
   }

@@ -35,13 +35,21 @@ var (
 )
 
 // GetModSets — кэш с TTL 15с; при ошибке БД повтор через 3с (как в Node).
+// Сбой загрузки НЕ подменяет кэш пустыми наборами: пустые множества
+// fail-open'ом раскрывали скрытый контент забаненных на время до ретрая.
 func GetModSets(ctx context.Context) modSets {
 	setsMu.Lock()
-	defer setsMu.Unlock()
 	if time.Since(setsCache.at) < setsTTL {
-		return setsCache
+		cache := setsCache
+		setsMu.Unlock()
+		return cache
 	}
+	setsMu.Unlock()
+
+	// SQL выполняется БЕЗ mutex: раньше все запросы модерации
+	// сериализовались на время работы PostgreSQL.
 	next := modSets{at: time.Now(), banned: map[string]bool{}, shadow: map[string]bool{}, diary: map[string]bool{}}
+	loadFailed := false
 	rows, err := platform.Query(ctx,
 		`SELECT username_low, banned, shadow_banned FROM users WHERE banned = TRUE OR shadow_banned = TRUE`)
 	if err == nil {
@@ -60,9 +68,7 @@ func GetModSets(ctx context.Context) modSets {
 		rows.Close()
 	} else {
 		log.Printf("[Moderation] mod sets: %v", err)
-		next.at = time.Now().Add(-setsTTL + 3*time.Second)
-		setsCache = next
-		return setsCache
+		loadFailed = true
 	}
 	if drows, derr := platform.Query(ctx, `SELECT username_low FROM dev_diary_comment_bans`); derr == nil {
 		for drows.Next() {
@@ -73,8 +79,39 @@ func GetModSets(ctx context.Context) modSets {
 		}
 		drows.Close()
 	}
+
+	setsMu.Lock()
+	defer setsMu.Unlock()
+	if loadFailed {
+		// Последний успешный снимок остаётся активным ещё 3 секунды —
+		// пустые множества не подменяют кэш (fail-open).
+		if !setsCacheIsEmpty(setsCache) || time.Since(setsCache.at) >= time.Hour {
+			stale := cloneModSets(setsCache)
+			stale.at = time.Now().Add(-setsTTL + 3*time.Second)
+			setsCache = stale
+			return stale
+		}
+	}
 	setsCache = next
 	return next
+}
+
+func setsCacheIsEmpty(s modSets) bool {
+	return len(s.banned) == 0 && len(s.shadow) == 0 && len(s.diary) == 0
+}
+
+func cloneModSets(s modSets) modSets {
+	c := modSets{at: s.at, banned: map[string]bool{}, shadow: map[string]bool{}, diary: map[string]bool{}}
+	for k := range s.banned {
+		c.banned[k] = true
+	}
+	for k := range s.shadow {
+		c.shadow[k] = true
+	}
+	for k := range s.diary {
+		c.diary[k] = true
+	}
+	return c
 }
 
 // Invalidate — аналог invalidateModSets: сброс после бана.

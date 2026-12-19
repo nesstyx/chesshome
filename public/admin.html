@@ -383,7 +383,7 @@
 
 <script>
 let currentUser=null;
-// apiGet/apiPost/apiPatch — глобальные, из /js/api.js (2А, унификация)
+// apiGet/apiPost/apiPatch — глобальные, из /js/api.js
 // Токен авторизации больше не хранится в localStorage — он живёт только
 // в HttpOnly cookie (ch_token), которую браузер сам прикладывает к запросам.
 // escapeHtml (P0, унификация): общая реализация в /js/utils.js
@@ -475,7 +475,7 @@ const REASON_LABELS = {cheat:'🤖 Читы/движок', abuse:'🤬 Оско�
 const SITE_OWNERS = ['chesshome', 'marina64'];
 function isOwner() { return !!currentUser && SITE_OWNERS.includes(String(currentUser.username || '').toLowerCase()); }
 async function adminInit() {
-  await new Promise(r => setTimeout(r, 700));
+  await initHeader();
   if (!currentUser || currentUser.role !== 'admin') {
     document.getElementById('admin-noauth').style.display = '';
     return;

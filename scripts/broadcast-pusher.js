@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// ═══════════════════════════════════════════════════════════════════
+//
 //  broadcast-pusher.js — мост Lichess → ChessHome
-// ═══════════════════════════════════════════════════════════════════
+//
 // Запускается на ПК с доступом в интернет (Node >= 18, без зависимостей).
 // Опрашивает PGN трансляции на lichess.org и отправляет его на сервер
 // ChessHome. Сам сервер в lichess НЕ ходит (исходящих запросов нет).
@@ -19,7 +19,7 @@
 // BROADCAST_PUSH_KEY) — тогда аргументы не нужны.
 //
 // Остановить: Ctrl+C.
-// ═══════════════════════════════════════════════════════════════════
+//
 
 'use strict';
 
@@ -32,8 +32,12 @@ function arg(name) {
 const lichessInput = arg('lichess') || arg('round') || process.env.BROADCAST_ROUND_ID || null;
 const SITE         = (arg('site')     || process.env.BROADCAST_SITE     || '').replace(/\/+$/, '');
 const KEY          = arg('key')       || process.env.BROADCAST_PUSH_KEY || null;
-let INTERVAL       = parseInt(arg('interval') || '', 10) || 2500;
+// Нижняя граница интервала: 1 мс перегружал lichess и валил запросы.
+let INTERVAL       = Math.max(1000, parseInt(arg('interval') || '', 10) || 2500);
 
+if (process.argv.includes('--key')) {
+  console.warn('⚠️  --key виден в истории shell и списке процессов. Передавайте ключ через BROADCAST_PUSH_KEY.');
+}
 if (!lichessInput || !SITE || !KEY) {
   console.error(`
 Не хватает параметров. Пример:
@@ -68,10 +72,24 @@ function log(msg) {
 }
 
 // ── fetch с таймаутом ──────────────────────────────────────────────
-function fetchTimeout(url, opts = {}, ms = 15000) {
+// AbortController живёт до прочтения ТЕЛА ответа: раньше таймер чистился по
+// заголовкам, и r.text()/r.json() могли висеть без таймаута бесконечно.
+async function fetchTimeout(url, opts = {}, ms = 15000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
-  return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+  try {
+    const res = await fetch(url, { ...opts, signal: ctrl.signal });
+    res._chAbort = () => clearTimeout(timer);
+    // обёртки над телом: таймер гасим после фактического чтения
+    const _text = res.text.bind(res);
+    const _json = res.json.bind(res);
+    res.text = async () => { try { return await _text(); } finally { clearTimeout(timer); } };
+    res.json = async () => { try { return await _json(); } finally { clearTimeout(timer); } };
+    return res;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
 }
 
 // ── основной цикл ──────────────────────────────────────────────────
@@ -102,7 +120,9 @@ async function tick() {
         process.exit(1);
       }
       if (pr.status === 404) {
-        log('Сервер: нет трансляции с roundId=' + ROUND_ID +
+        // PGN НЕ помечаем отправленным: если трансляцию создадут позже,
+        // неизменившийся PGN уже никогда не ушёл бы до следующего изменения.
+        throw new Error('сайт: нет трансляции с roundId=' + ROUND_ID +
             '. Создайте её в админке /broadcasts (укажите ссылку на этот раунд lichess).');
       } else if (!pr.ok) {
         throw new Error(`сайт: HTTP ${pr.status}`);
@@ -110,8 +130,8 @@ async function tick() {
         const body = await pr.json().catch(() => ({}));
         const plies = body.plies != null ? body.plies : '?';
         log(`Отправлено на сайт: ходов ${plies}${lastPgn === null ? ' (первая загрузка)' : ''}`);
+        lastPgn = pgn;
       }
-      lastPgn = pgn;
     }
 
     consecutiveErrors = 0;

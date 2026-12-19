@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -52,7 +53,10 @@ type User struct {
 }
 
 // RowToUser — маппинг строки users из БД. Колонки повторяют SELECT * FROM users.
-func RowToUser(scan func(dest ...any) error) *User {
+// Возвращает (nil, nil) для sql.ErrNoRows и (nil, err) для реальных ошибок
+// БД: раньше любая ошибка Scan превращалась в «пользователь не найден»,
+// и обрыв соединения отдавал клиентам 401/404 вместо 503.
+func RowToUser(scan func(dest ...any) error) (*User, error) {
 	u := &User{
 		Role: "user",
 	}
@@ -78,7 +82,10 @@ func RowToUser(scan func(dest ...any) error) *User {
 		&stormBest, &stormRuns,
 	)
 	if err != nil {
-		return nil
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	if rating.Valid {
 		u.Rating = int(rating.Int64)
@@ -118,7 +125,7 @@ func RowToUser(scan func(dest ...any) error) *User {
 	if u.Badges == nil {
 		u.Badges = []string{}
 	}
-	return u
+	return u, nil
 }
 
 func nullStringPtr(n sql.NullString) *string {
@@ -159,9 +166,19 @@ const userCacheTTLms = int64(5000)
 var (
 	cacheMu    sync.Mutex
 	usersCache = map[string]*userCacheEntry{}
-	cacheOrder []string
 	cacheMax   = 100000
 )
+
+// cloneUser — глубокая копия для кэша: кэш возвращает указатели *User, и
+// другой обработчик в это время мутировал поля того же объекта (гонка).
+func cloneUser(u *User) *User {
+	if u == nil {
+		return nil
+	}
+	c := *u
+	c.Badges = append([]string(nil), u.Badges...)
+	return &c
+}
 
 func cacheUser(u *User) {
 	if u == nil {
@@ -171,35 +188,42 @@ func cacheUser(u *User) {
 	if key == "" {
 		key = lower(u.Username)
 	}
+	snapshot := cloneUser(u)
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
-	if _, exists := usersCache[key]; !exists {
-		for len(usersCache) >= cacheMax && len(cacheOrder) > 0 {
-			// Вытесняем самый старый ключ (Map в JS behaves так же);
-			// записи, которых в карте уже нет (cacheDelete), пропускаем.
-			oldest := cacheOrder[0]
-			cacheOrder = cacheOrder[1:]
-			if _, exists := usersCache[oldest]; exists {
-				delete(usersCache, oldest)
+	// cacheOrder больше не ведём: при коротком TTL вытеснение по нему не
+	// срабатывало никогда, а слайс рос с каждым повторным cacheUser (утечка).
+	if len(usersCache) >= cacheMax {
+		nowMs := time.Now().UnixMilli()
+		for k, e := range usersCache {
+			if nowMs-e.at > userCacheTTLms {
+				delete(usersCache, k)
 			}
 		}
-		cacheOrder = append(cacheOrder, key)
+		if len(usersCache) >= cacheMax {
+			for k := range usersCache {
+				delete(usersCache, k)
+				break
+			}
+		}
 	}
-	usersCache[key] = &userCacheEntry{u: u, at: time.Now().UnixMilli()}
+	usersCache[key] = &userCacheEntry{u: snapshot, at: time.Now().UnixMilli()}
 }
 
 func cacheGet(key string) *User {
 	cacheMu.Lock()
-	defer cacheMu.Unlock()
 	e, ok := usersCache[key]
 	if !ok {
+		cacheMu.Unlock()
 		return nil
 	}
 	if time.Now().UnixMilli()-e.at > userCacheTTLms {
 		delete(usersCache, key)
+		cacheMu.Unlock()
 		return nil
 	}
-	return e.u
+	cacheMu.Unlock()
+	return cloneUser(e.u)
 }
 
 func cacheDelete(key string) {
@@ -215,25 +239,32 @@ func GetUser(ctx context.Context, usernameLow string) (*User, error) {
 		return u, nil
 	}
 	row := platform.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE username_low = $1", usernameLow)
-	u := RowToUser(row.Scan)
-	if u == nil {
-		return nil, nil
+	u, err := RowToUser(row.Scan)
+	if err != nil {
+		return nil, err
 	}
-	cacheUser(u)
-	return u, nil
-}
-
-// GetUserFresh — как GetUser, но мимо кэша (критичные проверки).
-func GetUserFresh(ctx context.Context, usernameLow string) (*User, error) {
-	row := platform.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE username_low = $1", usernameLow)
-	u := RowToUser(row.Scan)
 	if u != nil {
 		cacheUser(u)
 	}
 	return u, nil
 }
 
-// SaveUser — порт saveUser из core.js: полный upsert по id.
+// GetUserFresh — как GetUser, но мимо кэша (критичные проверки).
+func GetUserFresh(ctx context.Context, usernameLow string) (*User, error) {
+	row := platform.QueryRow(ctx, "SELECT "+userColumns+" FROM users WHERE username_low = $1", usernameLow)
+	u, err := RowToUser(row.Scan)
+	if err != nil {
+		return nil, err
+	}
+	if u != nil {
+		cacheUser(u)
+	}
+	return u, nil
+}
+
+// SaveUser — DEPRECATED: полный upsert всех колонок по снапшоту несёт риск
+// lost update (параллельное изменение полей другим сервисом затирается).
+// Новые места должны использовать точечные UPDATE по конкретным полям.
 // Бан-кик сокетов здесь нет — сокеты живут в Node.js.
 func SaveUser(ctx context.Context, u *User) error {
 	badgesJSON, _ := json.Marshal(orEmptyBadges(u.Badges))

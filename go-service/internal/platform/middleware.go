@@ -21,6 +21,9 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
+		// Персонализированные ответы (профиль с email, liked-флаги, чаты)
+		// не должны кэшироваться промежуточными прокси/CDN.
+		h.Set("Cache-Control", "private, no-store")
 		next.ServeHTTP(w, r)
 	})
 }

@@ -100,8 +100,11 @@ function updateAuthUI() {
     CH.setCurrentUser(currentUser || null);
     return;
   }
-  // Фолбек: если CH ещё не загружен — ждём и повторяем
-  setTimeout(updateAuthUI, 50);
+  // Фолбек: CH ещё не загружен. На страницах без header/*.js (например
+  // tv.html) его не будет никогда — ограничиваем число попыток, а не
+  // крутим setTimeout бесконечно (20 запусков/сек навсегда).
+  updateAuthUI._tries = (updateAuthUI._tries || 0) + 1;
+  if (updateAuthUI._tries <= 100) setTimeout(updateAuthUI, 50);
 }
 
 // Мёртвые функции дропдауна toggleUserMenu/closeUserMenu УДАЛЕНЫ:
@@ -320,6 +323,21 @@ function connectSocket() {
 
   // Реджойн: восстанавливаем чат после перезагрузки страницы
   socket.on('rejoin_ack', (data) => {
+    // Восстанавливаем и позицию с часами, а не только чат: раньше после
+    // реконнекта доска оставалась пустой/устаревшей.
+    if (data && typeof chessBoard !== 'undefined' && chessBoard.gameId === data.gameId
+        && typeof chessBoard.startGame === 'function' && Array.isArray(data.moves)) {
+      try {
+        chessBoard.startGame({
+          gameId: data.gameId,
+          timeControl: null,
+          whiteTime: data.whiteTime, blackTime: data.blackTime,
+          moves: data.moves,
+          firstMoveDeadline: data.firstMoveDeadline,
+          autoStart: true,
+        });
+      } catch (e) { console.warn('[rejoin_ack] resync:', e); }
+    }
     if (data.chatMessages && data.chatMessages.length > 0) {
       // Восстанавливаем чат — board.js уже умеет это делать
       const el = document.getElementById('chat-messages');
