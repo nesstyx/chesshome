@@ -676,7 +676,7 @@ let clubSocketAuthed = false;
 // escapeHtml (P0, унификация): общая реализация в /js/utils.js
 // toast() — глобальная, из /js/toast.js
 
-// apiGet/apiPost/apiPatch/apiDelete — глобальные, из /js/api.js (2А, унификация).
+// apiGet/apiPost/apiPatch/apiDelete — глобальные, из /js/api.js.
 // Локальная apiReq удалена. Отличие транспорта: раньше PATCH/DELETE уводились
 // в POST '/edit' и '/delete' из-за хостинга, режущего методы; сейчас PATCH идёт
 // как настоящий PATCH (маршрут app.patch('/api/clubs/:id') есть), DELETE — как
@@ -822,10 +822,12 @@ async function openClub(id, keepTab) {
 
 function backToList() {
   currentClubId = null;
+  // Комнату покидаем ДО обнуления id — раньше эмитился уже null и сокет
+  // навсегда оставался в комнате клуба.
+  const oldChatRoomId = currentClubChatId;
   currentClubChatId = null;
-  // Leave club socket room
-  if (clubSocket && clubSocket.connected) {
-    try { clubSocket.emit('leave_club_room', currentClubChatId); } catch {}
+  if (clubSocket && clubSocket.connected && oldChatRoomId) {
+    try { clubSocket.emit('leave_club_room', oldChatRoomId); } catch {}
   }
   history.pushState({}, '', '/clubs');
   document.getElementById('clubs-list-view').style.display = '';
@@ -1155,7 +1157,7 @@ async function createClub() {
 // ── Club Chat ──────────────────────────────────────────────────
 let clubSocket = null;
 let currentClubChatId = null;
-// Фильтр мата/спама — общий, из /js/utils.js (2В, унификация):
+// Фильтр мата/спама — общий, из /js/utils.js:
 // MAT_WORDS/SPAM_WORDS/normalizeWord/normalize/containsBadWords.
 // Локальные копии стоп-слов и нормализации удалены — общий фильтр
 // покрывает и мат, и спам/казино-ссылки (бывший локальный список).

@@ -46,13 +46,15 @@ func WriteJSONGzip(w http.ResponseWriter, r *http.Request, status int, v any) {
 	}
 	header := w.Header()
 	header.Set("Content-Type", "application/json")
+	// Vary ставится и на несжатый ответ: иначе кэш мог отдать gzip-версию
+	// клиенту без Accept-Encoding: gzip.
+	header.Set("Vary", "Accept-Encoding")
 	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		w.WriteHeader(status)
 		_, _ = w.Write(buf)
 		return
 	}
 	header.Set("Content-Encoding", "gzip")
-	header.Add("Vary", "Accept-Encoding")
 	w.WriteHeader(status)
 	gz := gzip.NewWriter(w)
 	_, _ = gz.Write(buf)

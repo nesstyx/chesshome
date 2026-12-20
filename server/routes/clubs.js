@@ -16,6 +16,7 @@ const {
   saveClubChatMsg,
   deleteClubChatMsgsByUser,
   isSiteAdmin,
+  isSiteAdminSync,
   isClubModerator,
   canWriteInClubChat,
   io,
@@ -106,6 +107,11 @@ app.post('/api/clubs/:id/leave', authMiddleware, async (req, res) => {
   club.members.splice(idx, 1);
   const aidx = (club.admins || []).findIndex(a => a.toLowerCase() === lname);
   if (aidx !== -1) club.admins.splice(aidx, 1);
+  // Последний админ вышел, а участники остались — клуб оставался без
+  // управления. Назначаем первого оставшегося участника.
+  if (!club.admins.length && club.members.length) {
+    club.admins.push(club.members[0]);
+  }
   club.memberCount = club.members.length;
   if (club.memberCount === 0 && !club.official && (club.createdBy || '').toLowerCase() !== 'tester') {
     const ci = clubs.findIndex(c => c.id === club.id);
@@ -206,10 +212,14 @@ app.get('/api/clubs/:id/chat', authMiddleware, (req, res) => {
 });
 
 
-app.post('/api/clubs/:id/chat', authMiddleware, rateLimit(limiterStrict), (req, res) => {
+app.post('/api/clubs/:id/chat', authMiddleware, rateLimit(limiterStrict), async (req, res) => {
   const club = clubs.find(c => c.id === req.params.id);
   if (!club) return res.status(404).json({ error: 'Клуб не найден' });
-  const me = req.user;
+  // req.user — payload JWT без role/banned: загружаем реального пользователя,
+  // иначе сайт-админ в клубном чате всегда числился 'user', а забаненные писали.
+  const me = await getUser(req.user.username.toLowerCase());
+  if (!me) return res.status(401).json({ error: 'Нет доступа' });
+  if (me.banned) return res.status(403).json({ error: 'Ваш аккаунт заблокирован' });
   if (!canWriteInClubChat(club, me.username)) return res.status(403).json({ error: 'Только участники клуба могут писать в чат' });
   const bans = getClubChatBans(club.id);
   const myBan = bans.get(me.username.toLowerCase());
@@ -221,6 +231,16 @@ app.post('/api/clubs/:id/chat', authMiddleware, rateLimit(limiterStrict), (req, 
   const text = (req.body.message || '').toString().trim().slice(0, 300);
   if (!text) return res.status(400).json({ error: 'Пустое сообщение' });
   moderation.record({ username: me.username, channel: 'club:' + club.id, text });
+  // Теневой бан действует и здесь: сообщение сохраняется, но в комнату
+  // не рассылается (видит только автор и админы через историю).
+  if (moderation.isUserShadowBanned(me.username)) {
+    const chat = getClubChat(club.id);
+    const msg = { id: require('crypto').randomUUID(), username: me.username, role: me.role || 'user', message: text, timestamp: Date.now(), shadowHidden: true };
+    chat.push(msg);
+    if (chat.length > CLUB_CHAT_MAX) chat.shift();
+    saveClubChatMsg(club.id, msg);
+    return res.json({ ok: true, msg });
+  }
   const msg = { id: require('crypto').randomUUID(), username: me.username, role: me.role || 'user', message: text, timestamp: Date.now() };
   const chat = getClubChat(club.id);
   chat.push(msg);
@@ -239,9 +259,9 @@ app.post('/api/clubs/:id/chat-ban', authMiddleware, async (req, res) => {
   const { username, type } = req.body;
   if (!username) return res.status(400).json({ error: 'Нет имени пользователя' });
   const target = username.toLowerCase();
-  if (isSiteAdmin(target)) return res.status(403).json({ error: 'Нельзя заблокировать администратора' });
+  if (isSiteAdminSync(target)) return res.status(403).json({ error: 'Нельзя заблокировать администратора' });
   const targetIsClubAdmin = (club.admins || []).map(a => a.toLowerCase()).includes(target);
-  if (targetIsClubAdmin && !isSiteAdmin(me.username)) return res.status(403).json({ error: 'Нельзя заблокировать администратора клуба' });
+  if (targetIsClubAdmin && !isSiteAdminSync(me.username)) return res.status(403).json({ error: 'Нельзя заблокировать администратора клуба' });
 
   const bans = getClubChatBans(club.id);
   const chat = getClubChat(club.id);

@@ -51,7 +51,6 @@ db(`CREATE TABLE IF NOT EXISTS blind_puzzle_stats (
 // sessionId -> сессия; activeByUser: userId -> sessionId (одна активная на игрока)
 // recentByUser: userId -> { ids: [puzzleId...], at: timestamp } — недавние
 // задачи, чтобы не давать одно и то же дважды подряд. Записи чистятся свипом
-// (раньше это был неочищаемый Map — медленная утечка на каждом игравшем).
 const sessions = new Map();
 const activeByUser = new Map();
 const recentByUser = new Map();
@@ -117,8 +116,10 @@ module.exports = function register(app) {
   app.get('/blind-puzzle', (req, res) =>
     sendVersionedHtml(res, path.join(__dirname, '../../public/blind-puzzle.html')));
 
-  // Новая задача
-  app.get('/api/blind/puzzle', authMiddleware, rateLimit(limiterStrict), async (req, res) => {
+  // Новая задача. Метод POST: GET-версия была мутирующей (списывала
+  // поражение за брошенную задачу) — prefetch браузера или top-level GET
+  // от стороннего сайта портили статистику.
+  app.post('/api/blind/puzzle', authMiddleware, rateLimit(limiterStrict), async (req, res) => {
     try {
       const level = String(req.query.level || '');
       const lv = LEVELS[level];

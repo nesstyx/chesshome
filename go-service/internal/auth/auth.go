@@ -197,3 +197,39 @@ func EnsureDeviceID(w http.ResponseWriter, r *http.Request, secret string) strin
 func newUUID() string {
 	return uuid.NewString()
 }
+
+// GuestViewKey — стабильный ключ гостя БЕЗ cookies (F-101): раньше каждый
+// запрос без ch_device_id получал новый dev_<uuid> и накручивал просмотры.
+// Ключ = HMAC(secret, IP + UA) — один гость = один просмотр на статью.
+func GuestViewKey(r *http.Request, secret string) string {
+	ip := r.RemoteAddr
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		// берём первый адрес цепочки (клиентский)
+		if i := indexByteStr(fwd, ','); i > 0 {
+			fwd = fwd[:i]
+		}
+		ip = trimSpaceStr(fwd)
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ip + "|" + r.UserAgent()))
+	return "g:" + hex.EncodeToString(mac.Sum(nil))[:24]
+}
+
+func indexByteStr(s string, c byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+func trimSpaceStr(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\t') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		s = s[:len(s)-1]
+	}
+	return s
+}

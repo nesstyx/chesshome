@@ -1,6 +1,6 @@
-// ═══════════════════════════════════════════════════════════════
+//
 //  migrations/migrate.js — раннер миграций
-// ═══════════════════════════════════════════════════════════════
+//
 // Применяет все .sql файлы из этой папки по порядку (сортировка по
 // имени файла, поэтому — 001_, 002_, 003_...). Уже применённые
 // пропускает: список применённых хранится в таблице
@@ -15,7 +15,7 @@
 //
 // Чтобы добавить новую миграцию в будущем — просто положите рядом
 // файл 006_что-то.sql, ничего в этом скрипте менять не нужно.
-// ═══════════════════════════════════════════════════════════════
+//
 
 require('dotenv').config();
 const fs   = require('fs');
@@ -60,6 +60,20 @@ async function main() {
   await pool.query('SELECT 1');
   console.log('✅ PostgreSQL подключён');
 
+  // Advisory lock: два одновременно запущенных экземпляра видели одну и ту
+  // же миграцию неприменённой, запускали её параллельно, и второй INSERT
+  // падал на primary key, останавливая старт.
+  const lockClient = await pool.connect();
+  try {
+    await lockClient.query('SELECT pg_advisory_lock(813471)');
+    await runMigrations(pool);
+  } finally {
+    await lockClient.query('SELECT pg_advisory_unlock(813471)').catch(() => {});
+    lockClient.release();
+  }
+}
+
+async function runMigrations(pool) {
   await ensureMigrationsTable();
   const applied = await getAppliedMigrations();
 
@@ -87,7 +101,9 @@ async function main() {
       appliedCount++;
     } catch (e) {
       console.error(`❌ Ошибка в ${filename}:`, e.message);
-      process.exit(1);
+      // process.exit() здесь обрывал finally: пул не закрывался, advisory
+      // lock не освобождался. Бросаем ошибку — main() завершит всё корректно.
+      throw e;
     } finally {
       client.release();
     }
@@ -101,5 +117,5 @@ async function main() {
 }
 
 main()
-  .catch(e => { console.error('❌ Миграция упала:', e); process.exit(1); })
+  .catch(e => { console.error('❌ Миграция упала:', e); process.exitCode = 1; })
   .finally(() => pool.end());

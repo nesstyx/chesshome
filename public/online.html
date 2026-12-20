@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Онлайн игроки — Chess Home</title>
   <link rel="stylesheet" href="/css/main.css">
-  <!-- utils.js (escapeHtml/safeJson, 2Б) + api.js (2А) подключены:
+  <!-- utils.js (escapeHtml/safeJson, 2Б) + api.js подключены:
        локальный escapeHtml удалён, вызовы идут в общие реализации.
        Порядок важен: utils.js — до header.js (esc = window.escapeHtml). -->
   <script src="/js/utils.js"></script>
@@ -496,7 +496,7 @@ async function resolveCurrentUser() {
   } catch {}
 }
 
-// apiGet — глобальная, из /js/api.js (2А, унификация); локальная
+// apiGet — глобальная, из /js/api.js; локальная
 // apiFetch удалена (бросала голый Error со статусом вместо текста ошибки).
 
 // ─── Load users ────────────────────────────────────────────────
@@ -657,7 +657,7 @@ function writeTo(username) {
   window.location.href = '/inbox/' + encodeURIComponent(username);
 }
 
-// escapeHtml — глобальная, из /js/utils.js (2Б, унификация)
+// escapeHtml — глобальная, из /js/utils.js
 
 // ─── Socket: live updates ──────────────────────────────────────
 function connectSocket() {

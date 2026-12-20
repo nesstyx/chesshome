@@ -32,8 +32,8 @@
       <h3>2.1 Данные, которые вы предоставляете явно</h3>
       <ul>
         <li><strong>Имя пользователя (никнейм):</strong> публичное имя, отображаемое в профиле, рейтинговых таблицах, чате и истории партий. Выбирается при регистрации и не может быть изменено.</li>
-        <li><strong>Пароль:</strong> хранится исключительно в виде хэша (bcrypt, стоимость 12+). Оригинальный пароль нигде не сохраняется и не может быть восстановлен даже администраторами — только сброс.</li>
-        <li><strong>Аналитические данные (Яндекс Метрика)</strong></li>
+        <li><strong>Пароль:</strong> хранится исключительно в виде хэша (bcrypt, стоимость 10). Оригинальный пароль нигде не сохраняется и не может быть восстановлен даже администраторами — только сброс.</li>
+        <li><strong>Аналитические данные (Яндекс Метрика; при включённой серверной проверке VPN-соединений — ip-api.com)</strong></li>
       </ul>
 
       <h3>2.2 Данные, генерируемые в процессе использования</h3>
@@ -131,12 +131,12 @@
 </div>
 <div id="toast-container"></div>
 
-<!-- 4.5: разметка и скрипт баннера обновления документов перенесены в /js/header.js -->
+
 
 <script>
 let currentUser=null;
 // Авторизация через HttpOnly-cookie (ch_token) — не localStorage.
-// apiGet/apiPost — глобальные, из /js/api.js (2А, унификация)
+// apiGet/apiPost — глобальные, из /js/api.js
 // escapeHtml (P0, унификация): общая реализация в /js/utils.js
 function getSettings(){try{return JSON.parse(localStorage.getItem('ch_settings')||'{}');}catch{return{};}}
 function applySettings(){const s=getSettings();if(s.boardLight)document.documentElement.style.setProperty('--board-light',s.boardLight);if(s.boardDark)document.documentElement.style.setProperty('--board-dark',s.boardDark);}

@@ -12,6 +12,7 @@ const {
   saveTournament,
   clubs,
   isSiteAdmin,
+  isSiteAdminSync,
   isClubModerator,
   MAX_INTERCLUB_TEAMS,
   resolveInterclubTeams,
@@ -69,6 +70,26 @@ app.get('/api/tournaments', async (req, res) => {
   if (req.query.isInterclub === 'false') list = list.filter(t => !t.isInterclub);
   list.sort((a, b) => a.startsAt - b.startsAt);
   res.json(list);
+});
+
+
+// Популярные турниры для главной страницы. Регистрируется ДО
+// /api/tournaments/:id — иначе «popular» перехватывался как :id и блок
+// на главной вечно получал 404.
+app.get('/api/tournaments/popular', (req, res) => {
+  const now = Date.now();
+  const top = tournaments
+    .filter(t => getTournamentStatus(t, now) !== 'finished')
+    .sort((a, b) => ((b.participants || []).length) - ((a.participants || []).length))
+    .slice(0, 10)
+    .map(t => ({
+      ...t,
+      participantsCount: (t.participants || []).filter(p => !p.anticheatBanned).length,
+      status: getTournamentStatus(t, now),
+      participants: undefined, games: undefined, blacklist: undefined,
+      createdByIsAdmin: usersCache.get((t.createdBy || '').toLowerCase())?.role === 'admin',
+    }));
+  res.json(top);
 });
 
 
@@ -276,7 +297,11 @@ if (existing) {
   if (!existing.left) return res.status(400).json({ error: 'Уже участвуете' });
   existing.left = false;
   existing.paused = false;
-  existing.currentGameId = null;
+  // Не сбрасываем ссылку на ещё живую партию: раньше повторный join после
+  // leave затирал currentGameId, и игрок навсегда зависал вне очереди.
+  if (existing.currentGameId && !activeGames.has(existing.currentGameId)) {
+    existing.currentGameId = null;
+  }
   existing.rating = user.rating;
   existing.waiting = isActive;   // Автоматически встаём в очередь, если турнир уже идёт
   if (t.isInterclub) existing.teamId = teamId;
@@ -337,18 +362,19 @@ app.post('/api/tournaments/:id/anticheat-ban', authMiddleware, async (req, res) 
 
     // Принудительно завершаем текущую игру если есть
     if (p.currentGameId) {
-      const game = tournamentGames.get(p.currentGameId) || activeGames.get(p.currentGameId);
+      const currentGameId = p.currentGameId;
+      const game = tournamentGames.get(currentGameId) || activeGames.get(currentGameId);
       if (game) {
         const oppColor = game.white === p.username ? 'black' : 'white';
         const oppName = oppColor === 'white' ? game.white : game.black;
-        const payload = { gameId: p.currentGameId, result: oppColor, reason: 'anticheat_admin' };
+        const payload = { gameId: currentGameId, result: oppColor, reason: 'anticheat_admin' };
         const ws = findSocketByUsername(game.white);
         const bs = findSocketByUsername(game.black);
         if (ws) ws.emit('game_ended', payload);
         if (bs) bs.emit('game_ended', payload);
         await finishTournamentGame(t, game, oppColor, 'anticheat_admin');
-        tournamentGames.delete(p.currentGameId);
-        activeGames.delete(p.currentGameId);
+        tournamentGames.delete(currentGameId);
+        activeGames.delete(currentGameId);
       }
     }
 
@@ -397,8 +423,11 @@ app.get('/api/tournaments/:id/chat', authMiddleware, async (req, res) => {
   const myMuteRaw = mutes.get(me.username.toLowerCase());
   const myMute = (myMuteRaw && myMuteRaw.until > now) ? myMuteRaw : null;
 
+  // F-36: теневые сообщения видят только их автор и админы.
+  const canSeeShadow = me.role === 'admin';
+  const visibleMsgs = msgs.filter(m => !m.shadowHidden || canSeeShadow || m.username.toLowerCase() === me.username.toLowerCase());
   res.json({
-    messages: msgs.slice(-TOURNAMENT_CHAT_MAX),
+    messages: visibleMsgs.slice(-TOURNAMENT_CHAT_MAX),
     open: isTournamentChatOpen(t, now),
     myMute,
     canModerate: canModerateTournamentChat(me, t),
@@ -429,12 +458,17 @@ app.post('/api/tournaments/:id/chat', authMiddleware, rateLimit(limiterStrict), 
   if (!text) return res.status(400).json({ error: 'Пустое сообщение' });
 
   moderation.record({ username: me.username, channel: 'tournament:' + t.id, text });
-  const msg = { id: uuidv4(), username: me.username, role: me.role || 'user', message: text, timestamp: now };
+  // F-36: теневой бан — сообщение сохраняется, но живым участникам не
+  // рассылается (видит только автор и админы при загрузке истории).
+  const shadowBanned = !!(moderation.isUserShadowBanned && moderation.isUserShadowBanned(me.username));
+  const msg = { id: uuidv4(), username: me.username, role: me.role || 'user', message: text, timestamp: now, shadowHidden: shadowBanned };
   const chat = getTournamentChat(t.id);
   chat.push(msg);
   if (chat.length > TOURNAMENT_CHAT_MAX) chat.shift();
   saveTournamentChatMsg(t.id, msg);
-  io.to(`tournament_${t.id}`).emit('tournament_chat_msg', { tournamentId: t.id, msg });
+  if (!shadowBanned) {
+    io.to(`tournament_${t.id}`).emit('tournament_chat_msg', { tournamentId: t.id, msg });
+  }
   res.json({ ok: true, msg });
 });
 
@@ -450,7 +484,7 @@ app.post('/api/tournaments/:id/chat-mute', authMiddleware, async (req, res) => {
   if (!username) return res.status(400).json({ error: 'Укажите username' });
   const target = username.toLowerCase();
 
-  if (isSiteAdmin(target) && me.role !== 'admin') return res.status(403).json({ error: 'Нельзя замутить администратора' });
+  if (isSiteAdminSync(target) && me.role !== 'admin') return res.status(403).json({ error: 'Нельзя замутить администратора' });
   if (t.createdBy && target === t.createdBy.toLowerCase() && me.role !== 'admin' && me.username.toLowerCase() !== target) {
     return res.status(403).json({ error: 'Нельзя замутить создателя турнира' });
   }
@@ -530,14 +564,17 @@ async function handleEditTournament(req, res) {
     if (Array.isArray(b.teamLinks) && b.teamLinks.length > 500) {
       return res.status(400).json({ error: 'Слишком много ссылок на команды' });
     }
-    Object.assign(t, upd);
+    // Все проверки и мутации — на кандидате: Object.assign до валидации
+    // оставлял турнир частично изменённым при ошибке в следующих шагах.
+    const candidate = structuredClone(t);
+    Object.assign(candidate, upd);
     // Старт перенесли в будущее — сбрасываем флаг «старт уже обработан», иначе при
     // новом старте участников не поставят в очередь и пары не создадутся.
-    if (upd.startsAt !== undefined && upd.startsAt > Date.now()) delete t._startNotified;
+    if (upd.startsAt !== undefined && upd.startsAt > Date.now()) delete candidate._startNotified;
     if (upd.startsAt !== undefined || upd.durationMinutes !== undefined) {
-      t.endsAt = t.startsAt + t.durationMinutes * 60000;
+      candidate.endsAt = candidate.startsAt + candidate.durationMinutes * 60000;
     }
-    if (Array.isArray(req.body.blacklist)) t.blacklist = req.body.blacklist.map(s => String(s).toLowerCase().trim()).filter(Boolean).slice(0, 100);
+    if (Array.isArray(req.body.blacklist)) candidate.blacklist = req.body.blacklist.map(s => String(s).toLowerCase().trim()).filter(Boolean).slice(0, 100);
     // Редактирование списка команд межклубного турнира (только для isInterclub турниров,
     // requireTournamentManager уже гарантирует, что сюда попадёт только сайт-админ).
     if (t.isInterclub && Array.isArray(req.body.teamLinks)) {
@@ -546,15 +583,16 @@ async function handleEditTournament(req, res) {
       if (teamIds.length > MAX_INTERCLUB_TEAMS) return res.status(400).json({ error: `Максимум ${MAX_INTERCLUB_TEAMS} команд в межклубном турнире` });
       if (notFound.length) return res.status(400).json({ error: `Не найдены клубы по ссылкам: ${notFound.slice(0, 10).join(', ')}` });
       // Нельзя убрать команду, за которую уже кто-то реально играет в этом турнире.
-      const usedTeamIds = new Set((t.participants || []).filter(p => !p.left && p.teamId).map(p => p.teamId));
+      const usedTeamIds = new Set((candidate.participants || []).filter(p => !p.left && p.teamId).map(p => p.teamId));
       for (const used of usedTeamIds) {
         if (!teamIds.includes(used)) {
           const club = clubs.find(c => c.id === used);
           return res.status(400).json({ error: `Нельзя убрать команду «${club ? club.name : used}» — за неё уже играют участники` });
         }
       }
-      t.teamIds = teamIds;
+      candidate.teamIds = teamIds;
     }
+    Object.assign(t, candidate);
     await saveTournament(t);
     io.emit('tournament_updated', { id: t.id, name: t.name, startsAt: t.startsAt });
     res.json(t);

@@ -140,6 +140,19 @@ func (s *API) handleDurkaAddTournament(w http.ResponseWriter, r *http.Request) {
 		platform.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "Пустой список результатов"})
 		return
 	}
+	// Дедупликация по нижнему регистру: дубль игрока в одном JSON ломал
+	// транзакцию конфликтом PK и удваивал счётчик турниров.
+	seenDurka := map[string]bool{}
+	deduped := cleaned[:0]
+	for _, c := range cleaned {
+		low := auth.Lower(c.username)
+		if seenDurka[low] {
+			continue
+		}
+		seenDurka[low] = true
+		deduped = append(deduped, c)
+	}
+	cleaned = deduped
 
 	err := platform.WithTransaction(ctx, func(tx *sql.Tx) error {
 		// Пересчёт (force=1): вычитаем старый вклад.

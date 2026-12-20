@@ -14,7 +14,12 @@ const {
 } = require('../core');
 
 module.exports = function registerTournaments(socket) {
-  socket.on('join_tournament_room',  (tid) => { socket.join(`tournament_${tid}`); const t = tournaments.find(t => t.id === tid); if (t) socket.emit('tournament_update', sanitizeTournament(t)); });
+  socket.on('join_tournament_room',  (tid) => {
+    // Комната турнира раздаёт не только обновления состояния, но и чат
+    // (tournament_chat_msg) — неавторизованный сокет не должен её читать.
+    if (!socket.username) return socket.emit('error', 'Войдите, чтобы смотреть турнир');
+    socket.join(`tournament_${tid}`); const t = tournaments.find(t => t.id === tid); if (t) socket.emit('tournament_update', sanitizeTournament(t));
+  });
   socket.on('leave_tournament_room', (tid) => socket.leave(`tournament_${tid}`));
 
   socket.on('tournament_seek', (tournamentId) => {
@@ -94,9 +99,9 @@ module.exports = function registerTournaments(socket) {
     } else {
       game.blackTime = Math.floor((game.blackTime || 0) / 2);
     }
-    // Инкремент снимаем ТОЛЬКО у взявшего берсерк: общий game.tcIncrement = 0
-    // лишал добавленных секунд и соперника, который берсерк не брал.
-    game.lastMoveAt = game.lastMoveAt || Date.now();
+    // lastMoveAt НЕ проставляем: до первого хода часы стоят под защитой
+    // firstMoveDeadline — присвоение запускало liveClock против стороны,
+    // которая ещё не ходила (грифинг чужими часами).
     const payload = { gameId, color, berserk: game.berserk, whiteTime: game.whiteTime, blackTime: game.blackTime };
     [findSocketByUsername(game.white), findSocketByUsername(game.black)].forEach(s => s?.emit('berserk_activated', payload));
   });

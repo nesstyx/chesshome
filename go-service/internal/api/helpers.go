@@ -95,7 +95,9 @@ func sortSliceStable[T any](list []T, less func(i, j int) bool) { sort.SliceStab
 
 // EnsureSharedSchema — deleted_usernames (routes/_shared.js) и индекс
 // истории чата (chat_history.js) — то, что Node создавал при старте.
-func EnsureSharedSchema(ctx context.Context) {
+// Возвращает ошибку: сервис не должен стартовать с отсутствующими таблицами.
+func EnsureSharedSchema(ctx context.Context) error {
+	var firstErr error
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS deleted_usernames (
 		   username_low TEXT PRIMARY KEY,
@@ -105,6 +107,22 @@ func EnsureSharedSchema(ctx context.Context) {
 	} {
 		if _, err := platform.Exec(ctx, ddl); err != nil {
 			logErr("[Schema]", err)
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+	return firstErr
+}
+
+// EnsureSchemas — единая инициализация схемы для main(): любая ошибка
+// останавливает запуск вместо тихой работы с отсутствующими таблицами.
+func EnsureSchemas(ctx context.Context) error {
+	if err := EnsureChangelogSchema(ctx); err != nil {
+		return err
+	}
+	if err := EnsureBroadcastSchema(ctx); err != nil {
+		return err
+	}
+	return EnsureSharedSchema(ctx)
 }

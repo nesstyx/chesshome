@@ -16,8 +16,8 @@
   <link rel="icon" href="/img/logo/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script src="/js/vendor/marked.min.js"></script>
+  <script src="/js/vendor/purify.min.js"></script>
   <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{
@@ -349,7 +349,7 @@ function mdRender(text){
   return'<p>'+escapeHtml(text).replace(/\n/g,'<br>')+'</p>';
 }
 
-// apiGet/apiPost/apiDelete — глобальные, из /js/api.js (2А, унификация).
+// apiGet/apiPost/apiDelete — глобальные, из /js/api.js.
 // Транспорт apiDelete — POST '/delete' (WAF режет DELETE, на сервере
 // есть POST-дублёры). X-Device-Id не нужен: сервер читает device id
 // из HttpOnly-cookie ch_device_id, заголовок не используется.

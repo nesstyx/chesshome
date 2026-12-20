@@ -317,7 +317,7 @@ const TYPE_LABEL = {
   forum_thread: 'тема форума', forum_reply: 'ответ на форуме', blog_post: 'статья блога',
   club: 'клуб', tournament: 'турнир', bio: 'описание профиля',
 };
-const seen = new Map();   // `${type}:${id}` -> сигнатура (длина текста): не проверяем одно и то же дважды
+const seen = new Map();   // `${type}:${id}` -> сигнатура (хеш текста): не проверяем одно и то же дважды
 
 async function collectItems() {
   const since = Date.now() - BOT.CONTENT_LOOKBACK_MS;
@@ -359,8 +359,11 @@ async function sweepContent() {
 
   for (const it of items) {
     const key = `${it.type}:${it.id}`;
-    if (seen.get(key) === it.text.length) continue;
-    seen.set(key, it.text.length);
+    // Хеш вместо длины: правка текста той же длины не проверялась повторно.
+    const crypto = require('crypto');
+    const sig = crypto.createHash('sha256').update(String(it.text || '')).digest('hex').slice(0, 16);
+    if (seen.get(key) === sig) continue;
+    seen.set(key, sig);
 
     const a = moderation.analyzeText(it.text);
     let score = a.score;

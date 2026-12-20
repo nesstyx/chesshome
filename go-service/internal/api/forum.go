@@ -169,6 +169,14 @@ func (s *API) handleForumThreads(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := dbCtx(r)
 	defer cancel()
 	page := parseIntQuery(r.URL.Query().Get("page"))
+	if page < 0 {
+		// Отрицательный page давал отрицательный start и панику среза.
+		page = 0
+	}
+	if page > 1_000_000 {
+		// Гигантский page переполнял page*limit.
+		page = 1_000_000
+	}
 	limit := parseIntQuery(r.URL.Query().Get("limit"))
 	if limit < 1 {
 		limit = 20
@@ -177,39 +185,65 @@ func (s *API) handleForumThreads(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 
-	rows, err := platform.Query(ctx, "SELECT "+forumThreadColumns+" FROM forum_threads ORDER BY last_activity_at DESC")
-	if err != nil {
-		logErr("[Forum] threads:", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
-		return
+	// F-30: пагинация в SQL, вся таблица больше не выгружается в память.
+	// Сначала одна страница с запасом (shadow-бан может скрыть часть строк),
+	// total — отдельным COUNT по видимым авторам.
+	viewer := s.Auth.Verify(r)
+	isAdmin := viewer != nil && auth.IsSiteAdminName(ctx, viewer.Username)
+
+	offset := page * limit
+	fetch := limit
+	if !isAdmin {
+		// добираем до limit видимых строк с запасом на скрытых авторов
+		fetch = limit + 50
 	}
-	var threads []ForumThread
-	for rows.Next() {
-		t, err := scanForumThread(rows)
+
+	visible := []ForumThread{}
+	for len(visible) < limit && fetch <= 500 {
+		rows, err := platform.Query(ctx,
+			"SELECT "+forumThreadColumns+" FROM forum_threads ORDER BY last_activity_at DESC LIMIT $1 OFFSET $2", fetch, offset)
 		if err != nil {
-			continue
+			logErr("[Forum] threads:", err)
+			platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+			return
 		}
-		threads = append(threads, t)
+		var batch []ForumThread
+		for rows.Next() {
+			t, err := scanForumThread(rows)
+			if err != nil {
+				continue
+			}
+			batch = append(batch, t)
+		}
+		rows.Close()
+		if len(batch) == 0 {
+			break
+		}
+		// Темы авторов в теневом бане остальным не показываются.
+		kept := moderation.FilterAuthors(ctx, viewer, batch, func(t ForumThread) string { return t.Author }, "all")
+		visible = append(visible, kept...)
+		if len(batch) < fetch {
+			break
+		}
+		offset += len(batch)
+		fetch += 100
 	}
-	rows.Close()
 
-	// Темы авторов в теневом бане остальным не показываются.
-	visible := moderation.FilterAuthors(ctx, s.Auth.Verify(r), threads, func(t ForumThread) string { return t.Author }, "all")
-
-	start := page * limit
-	end := start + limit
-	if start > len(visible) {
-		start = len(visible)
+	total := 0
+	if err := platform.QueryRow(ctx, "SELECT COUNT(*) FROM forum_threads").Scan(&total); err != nil {
+		total = len(visible)
 	}
+
+	end := limit
 	if end > len(visible) {
 		end = len(visible)
 	}
 	out := []map[string]any{}
-	for _, t := range visible[start:end] {
+	for _, t := range visible[:end] {
 		out = append(out, forumThreadToJSON(t))
 	}
 	platform.WriteJSONGzip(w, r, http.StatusOK, map[string]any{
-		"threads": out, "total": len(visible), "page": page, "limit": limit,
+		"threads": out, "total": total, "page": page, "limit": limit,
 	})
 }
 
@@ -376,7 +410,7 @@ func (s *API) handleForumThreadDelete(w http.ResponseWriter, r *http.Request) {
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
-	if user.Role != "admin" && t.Author != user.Username {
+	if user.Role != "admin" && auth.Lower(t.Author) != auth.Lower(user.Username) {
 		platform.WriteJSON(w, http.StatusForbidden, map[string]any{"error": "Нет прав"})
 		return
 	}
@@ -422,6 +456,9 @@ func (s *API) handleForumSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repliesPerPage := 50
+	// Тот же фильтр видимости, что и у страницы темы: поиск выдавал
+	// скрытые ответы теневых банов и сбивал номер страницы.
+	allReplies = moderation.FilterAuthors(ctx, s.Auth.Verify(r), allReplies, func(rr ForumReply) string { return rr.Author }, "all")
 	results := []map[string]any{}
 	for idx, reply := range allReplies {
 		if strings.Contains(strings.ToLower(reply.Body), q) {
@@ -489,9 +526,14 @@ func (s *API) handleForumReplyCreate(w http.ResponseWriter, r *http.Request) {
 	// Не более 10 ответов в сутки (по автору, local midnight).
 	dayStart := shared.LocalMidnight(now())
 	var todayCount int
-	if err := platform.QueryRow(ctx,
+	// Ошибка COUNT не игнорируется (fail-open пропускал лимит при сбое БД).
+	if cntErr := platform.QueryRow(ctx,
 		`SELECT COUNT(*) FROM forum_replies WHERE author = $1 AND created_at >= $2`,
-		user.Username, dayStart).Scan(&todayCount); err == nil && todayCount >= 10 {
+		user.Username, dayStart).Scan(&todayCount); cntErr != nil {
+		logErr("[Forum] replies daily limit:", cntErr)
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+		return
+	} else if todayCount >= 10 {
 		platform.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Вы уже написали 10 ответов сегодня. Лимит сбросится в полночь."})
 		return
 	}
@@ -543,7 +585,7 @@ func (s *API) handleForumReplyDelete(w http.ResponseWriter, r *http.Request) {
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
-	if user.Role != "admin" && rr.Author != user.Username {
+	if user.Role != "admin" && auth.Lower(rr.Author) != auth.Lower(user.Username) {
 		platform.WriteJSON(w, http.StatusForbidden, map[string]any{"error": "Нет прав"})
 		return
 	}
@@ -629,9 +671,12 @@ func (s *API) handleForumReplyReact(w http.ResponseWriter, r *http.Request) {
 			id, usernameLow, body.Emoji, now().UnixMilli())
 	}
 
+	// wasRemoved фиксируем сразу: переменная err ниже перезаписывается
+	// запросом реакций и «моя реакция» ломалась.
+	wasRemoved := existingEmoji == body.Emoji
 	reactions := map[string]int{}
-	rows, err := platform.Query(ctx, `SELECT emoji, COUNT(*) AS cnt FROM forum_reply_reactions WHERE reply_id=$1 GROUP BY emoji`, id)
-	if err == nil {
+	rows, qerr := platform.Query(ctx, `SELECT emoji, COUNT(*) AS cnt FROM forum_reply_reactions WHERE reply_id=$1 GROUP BY emoji`, id)
+	if qerr == nil {
 		for rows.Next() {
 			var e string
 			var cnt int
@@ -642,7 +687,7 @@ func (s *API) handleForumReplyReact(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 	mineNow := body.Emoji
-	if err == nil && existingEmoji == body.Emoji {
+	if wasRemoved {
 		mineNow = ""
 	}
 	var myReaction any
@@ -695,9 +740,13 @@ func (s *API) handleForumThreadCreate(w http.ResponseWriter, r *http.Request) {
 	// Не более 3 тем в сутки на пользователя.
 	dayStart := shared.LocalMidnight(now())
 	var todayCount int
-	if err := platform.QueryRow(ctx,
+	if cntErr := platform.QueryRow(ctx,
 		`SELECT COUNT(*) FROM forum_threads WHERE author = $1 AND created_at >= $2`,
-		user.Username, dayStart).Scan(&todayCount); err == nil && todayCount >= 3 {
+		user.Username, dayStart).Scan(&todayCount); cntErr != nil {
+		logErr("[Forum] threads daily limit:", cntErr)
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+		return
+	} else if todayCount >= 3 {
 		platform.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Вы уже создали 3 темы сегодня. Лимит сбросится в полночь."})
 		return
 	}
@@ -761,8 +810,10 @@ func (s *API) decorateReactions(ctx context.Context, replies []ForumReply, viewe
 		rows.Close()
 	}
 	if viewer != "" {
-		q2 := `SELECT reply_id, emoji FROM forum_reply_reactions WHERE username_low = $1 AND reply_id IN (` + ph + `)`
-		args2 := append([]any{viewer}, args...)
+		// Аналогично blog-комментариям: массив вместо списка плейсхолдеров,
+		// иначе $1 коллизирует с пользователем и myReaction всегда null.
+		q2 := `SELECT reply_id, emoji FROM forum_reply_reactions WHERE username_low = $1 AND reply_id = ANY($2::text[])`
+		args2 := []any{viewer, ids}
 		if rows, err := platform.Query(ctx, q2, args2...); err == nil {
 			for rows.Next() {
 				var rid, emoji string

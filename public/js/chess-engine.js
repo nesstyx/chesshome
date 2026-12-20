@@ -166,7 +166,7 @@ const ChessEngine = (() => {
     if (!chess) return deepClone(state);
     const piece = state.board[move.from];
     const v = findVerboseMove(chess, move.from, move.to, move.promotion);
-    if (!v) return deepClone(state);
+    if (!v) return null;
 
     chess.move({ from: indexToSquare(move.from), to: indexToSquare(move.to), promotion: v.promotion || undefined });
 
@@ -176,7 +176,9 @@ const ChessEngine = (() => {
     // повторения при прямых вызовах applyMove (анализ, редактор), и для
     // Undo-навигации. board.js перезаписывает список своим — эквивалентным
     // по содержанию, так что двойной записи не возникает.
-    newState.history = [...state.history, { move: { from: move.from, to: move.to, promotion: move.promotion }, san: toSAN(state, move), fen: newState.board ? toFEN(newState) : '' }];
+    newState.// Единый плоский формат {from,to,promotion,san,fen} — как в board.js.
+  // Вложенный {move:{...}} не читался потребителями, ждущими h.from/h.to.
+  history = [...state.history, { from: move.from, to: move.to, promotion: move.promotion || undefined, san: toSAN(state, move), fen: newState.board ? toFEN(newState) : '' }];
     newState.capturedWhite = [...state.capturedWhite];
     newState.capturedBlack = [...state.capturedBlack];
 

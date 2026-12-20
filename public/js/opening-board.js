@@ -60,7 +60,8 @@
   }
 
   const FILES = 'abcdefgh';
-  const PROMOTION_PIECES = ['q', 'r', 'b', 'n'];
+  // Верхний регистр — ChessEngine/promotion и ключи PIECE_IMGS ('wQ') в нижнем не находятся.
+const PROMOTION_PIECES = ['Q', 'R', 'B', 'N'];
   const PROMOTION_LABEL = { q: 'Ферзь', r: 'Ладья', b: 'Слон', n: 'Конь' };
 
   // Состояние партии
@@ -575,7 +576,7 @@
     }
     const from = squareIndex(uci.slice(0, 2));
     const to = squareIndex(uci.slice(2, 4));
-    const promotion = uci.length > 4 ? uci[4] : undefined;
+    const promotion = uci.length > 4 ? uci[4].toUpperCase() : undefined;
 
     const candidates = ChessEngine.legalMoves(current, from);
     const move = candidates.find((m) => m.to === to && (!promotion || m.promotion === promotion));

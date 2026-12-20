@@ -280,7 +280,7 @@ let _graceBannerTimer = null; // тикает раз в секунду, пока
 // safeJson() — глобальная, из /js/utils.js; toast() — из /js/toast.js; экранирование — escapeHtml()
 
 // ── MSK TIME HELPERS ── (турнир всегда показывается в московском времени,
-// UTC+3) — общие formatMskDateTime/formatMskShort из /js/utils.js (2Г)
+// UTC+3) — общие formatMskDateTime/formatMskShort из /js/utils.js
 
 // ── INIT ──
 async function init() {
@@ -551,6 +551,11 @@ function render() {
 
   updateCountdown();
   updateMyStatusBanner();
+  // F-145: восстанавливаем текст чата, съеденный перерисовкой DOM
+  if (savedChatText) {
+    const restored = document.getElementById('ictd-chat-input');
+    if (restored) restored.value = savedChatText;
+  }
   if (currentTab === 'games') loadGames();
   if (currentTab === 'chat') loadChat();
 }

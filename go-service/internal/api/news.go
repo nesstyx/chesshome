@@ -52,7 +52,7 @@ type NewsPost struct {
 	UpdatedAt *int64
 }
 
-const newsColumns = `id, title, body, author, status, views, likes, dislikes, cover, created_at, updated_at`
+const newsColumns = `id, title, LEFT(body, 400) AS body, author, status, views, likes, dislikes, cover, created_at, updated_at`
 
 func scanNewsPost(rows *sql.Rows) (NewsPost, error) {
 	var p NewsPost
@@ -97,11 +97,11 @@ func newsSanitize(p NewsPost, withBody bool) map[string]any {
 	return o
 }
 
-func (s *API) loadNewsPosts(ctx context.Context) []NewsPost {
+func (s *API) loadNewsPosts(ctx context.Context) ([]NewsPost, error) {
 	rows, err := platform.Query(ctx, "SELECT "+newsColumns+" FROM news_posts ORDER BY created_at DESC")
 	if err != nil {
 		logErr("[News] load:", err)
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	posts := []NewsPost{}
@@ -112,7 +112,7 @@ func (s *API) loadNewsPosts(ctx context.Context) []NewsPost {
 		}
 		posts = append(posts, p)
 	}
-	return posts
+	return posts, nil
 }
 
 func (s *API) newsPostByID(ctx context.Context, id string, p *NewsPost) bool {
@@ -129,17 +129,18 @@ func (s *API) newsPostByID(ctx context.Context, id string, p *NewsPost) bool {
 	return true
 }
 
+// newsSave — сохранение правок ТОЛЬКО редактируемых полей (см. blogSave):
+// полный upsert затирал параллельные просмотры/лайки/дизлайки.
 func (s *API) newsSave(ctx context.Context, p *NewsPost) error {
 	var updatedAt any
 	if p.UpdatedAt != nil {
 		updatedAt = *p.UpdatedAt
 	}
 	_, err := platform.Exec(ctx, `
-		INSERT INTO news_posts (id, title, body, author, status, views, likes, dislikes, cover, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-		ON CONFLICT (id) DO UPDATE SET
-		  title=$2, body=$3, status=$5, views=$6, likes=$7, dislikes=$8, cover=$9, updated_at=$11`,
-		p.ID, p.Title, p.Body, p.Author, p.Status, p.Views, p.Likes, p.Dislikes, p.Cover, p.CreatedAt, updatedAt)
+		UPDATE news_posts
+		SET title=$2, body=$3, status=$4, cover=$5, updated_at=$6
+		WHERE id=$1`,
+		p.ID, p.Title, p.Body, p.Status, p.Cover, updatedAt)
 	return err
 }
 
@@ -147,25 +148,26 @@ func (s *API) newsSave(ctx context.Context, p *NewsPost) error {
 
 func (s *API) registerNews(mux *http.ServeMux) {
 	strict := platform.RateLimit(s.Limiter.Strict, "")
-	tokenOnly := auth.TokenOnlyMiddleware(s.Cfg.JWTSecret)
+	// Полный AuthMiddleware вместо TokenOnly (см. комментарий в blog.go).
+	authMw := auth.AuthMiddleware(s.Cfg.JWTSecret)
 
 	mux.HandleFunc("GET /api/news", s.handleNewsList)
 	mux.HandleFunc("GET /api/news/{id}", s.handleNewsGet)
-	mux.Handle("POST /api/news", strict(tokenOnly(http.HandlerFunc(s.handleNewsCreate))))
-	mux.Handle("PATCH /api/news/{id}", strict(tokenOnly(http.HandlerFunc(s.handleNewsPatch))))
-	mux.Handle("DELETE /api/news/{id}", tokenOnly(http.HandlerFunc(s.handleNewsDelete)))
-	mux.Handle("POST /api/news/{id}/delete", tokenOnly(http.HandlerFunc(s.handleNewsDelete)))
-	mux.Handle("POST /api/news/{id}/like", strict(tokenOnly(http.HandlerFunc(s.handleNewsLike))))
-	mux.Handle("POST /api/news/{id}/dislike", strict(tokenOnly(http.HandlerFunc(s.handleNewsDislike))))
+	mux.Handle("POST /api/news", strict(authMw(http.HandlerFunc(s.handleNewsCreate))))
+	mux.Handle("PATCH /api/news/{id}", strict(authMw(http.HandlerFunc(s.handleNewsPatch))))
+	mux.Handle("DELETE /api/news/{id}", authMw(http.HandlerFunc(s.handleNewsDelete)))
+	mux.Handle("POST /api/news/{id}/delete", authMw(http.HandlerFunc(s.handleNewsDelete)))
+	mux.Handle("POST /api/news/{id}/like", strict(authMw(http.HandlerFunc(s.handleNewsLike))))
+	mux.Handle("POST /api/news/{id}/dislike", strict(authMw(http.HandlerFunc(s.handleNewsDislike))))
 	mux.HandleFunc("GET /api/news/authors", s.handleNewsAuthors)
-	mux.Handle("POST /api/news/authors", tokenOnly(http.HandlerFunc(s.handleNewsAuthorsAdd)))
-	mux.Handle("POST /api/news/authors/remove", tokenOnly(http.HandlerFunc(s.handleNewsAuthorsRemove)))
+	mux.Handle("POST /api/news/authors", authMw(http.HandlerFunc(s.handleNewsAuthorsAdd)))
+	mux.Handle("POST /api/news/authors/remove", authMw(http.HandlerFunc(s.handleNewsAuthorsRemove)))
 	mux.HandleFunc("GET /api/news/{id}/comments", s.handleNewsComments)
-	mux.Handle("POST /api/news/{id}/comments", strict(tokenOnly(http.HandlerFunc(s.handleNewsCommentCreate))))
-	mux.Handle("DELETE /api/news/{id}/comments/{cid}", tokenOnly(http.HandlerFunc(s.handleNewsCommentDelete)))
-	mux.Handle("POST /api/news/{id}/comments/{cid}/delete", tokenOnly(http.HandlerFunc(s.handleNewsCommentDelete)))
-	mux.Handle("POST /api/news/{id}/comments/mod", tokenOnly(http.HandlerFunc(s.handleNewsCommentMod)))
-	mux.Handle("POST /api/upload", strict(tokenOnly(http.HandlerFunc(s.handleUpload))))
+	mux.Handle("POST /api/news/{id}/comments", strict(authMw(http.HandlerFunc(s.handleNewsCommentCreate))))
+	mux.Handle("DELETE /api/news/{id}/comments/{cid}", authMw(http.HandlerFunc(s.handleNewsCommentDelete)))
+	mux.Handle("POST /api/news/{id}/comments/{cid}/delete", authMw(http.HandlerFunc(s.handleNewsCommentDelete)))
+	mux.Handle("POST /api/news/{id}/comments/mod", authMw(http.HandlerFunc(s.handleNewsCommentMod)))
+	mux.Handle("POST /api/upload", strict(authMw(http.HandlerFunc(s.handleUpload))))
 }
 
 // ── GET /api/news — список ──────────────────────────────────────────
@@ -190,7 +192,12 @@ func (s *API) handleNewsList(w http.ResponseWriter, r *http.Request) {
 	caller := s.viewerName(r)
 	isOwner := s.isNewsOwner(caller)
 
-	list := filterSlice(s.loadNewsPosts(ctx), func(p NewsPost) bool {
+	posts, nlerr := s.loadNewsPosts(ctx)
+	if nlerr != nil {
+		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
+		return
+	}
+	list := filterSlice(posts, func(p NewsPost) bool {
 		if p.Status == "hidden" {
 			// Скрытые видит только владелец и только на вкладке «Скрытые».
 			return status == "hidden" && isOwner
@@ -281,6 +288,9 @@ func (s *API) handleNewsGet(w http.ResponseWriter, r *http.Request) {
 			viewerKey = "u:" + caller
 		} else if did := auth.EnsureDeviceID(w, r, s.Cfg.JWTSecret); did != "" {
 			viewerKey = "d:" + did
+		} else {
+			// F-101: стабильный ключ гостя без cookies (HMAC IP+UA).
+			viewerKey = auth.GuestViewKey(r, s.Cfg.JWTSecret)
 		}
 		if viewerKey != "" {
 			res, err := platform.Exec(ctx,
@@ -307,6 +317,12 @@ func (s *API) handleNewsGet(w http.ResponseWriter, r *http.Request) {
 				disliked = true
 			}
 		}
+	}
+
+	// F-36: статьи забаненных/скрытых авторов не отдаются (паритет с блогом).
+	if !moderation.IsAuthorVisible(ctx, s.Auth.Verify(r), p.Author, "all") {
+		platform.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "Новость не найдена"})
+		return
 	}
 
 	data := newsSanitize(p, true)
@@ -378,7 +394,10 @@ func (s *API) handleNewsCreate(w http.ResponseWriter, r *http.Request) {
 		ID: uuid.NewString(), Title: strings.TrimSpace(title), Body: strings.TrimSpace(text),
 		Author: user.Username, Status: status, Cover: cover, CreatedAt: now().UnixMilli(),
 	}
-	if err := s.newsSave(ctx, &p); err != nil {
+	if _, err := platform.Exec(ctx, `
+		INSERT INTO news_posts (id, title, body, author, status, views, likes, dislikes, cover, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,0,0,0,$6,$7,NULL)`,
+		p.ID, p.Title, p.Body, p.Author, p.Status, p.Cover, p.CreatedAt); err != nil {
 		logErr("[News] create:", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return

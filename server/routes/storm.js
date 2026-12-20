@@ -106,10 +106,12 @@ app.post('/api/storm/move', authMiddleware, rateLimit(limiterStrict), async (req
     }
 
     if (!isCorrect) {
-      // Ошибка в задаче засчитывается один раз (клиент после неё уходит
-      // к следующей задаче, но досылы/дубли не должны раздувать счёт).
+      // Первая ошибка закрывает задачу, как в настоящем Storm: раньше
+      // задача оставалась открытой и брутфорс всех легальных ходов через
+      // API накручивал счёт без штрафа.
       if (!run.wrongSet.has(puzzleId)) run.wrongSet.add(puzzleId);
-      return res.json({ correct: false });
+      p.done = true;
+      return res.json({ correct: false, finished: true });
     }
 
     p.step++;

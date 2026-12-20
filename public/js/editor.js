@@ -2,6 +2,11 @@
 
 const BoardEditor = (() => {
   let board = Array(64).fill(null);
+
+  // F-126: метаданные позиции из загруженного FEN (права рокировки, en passant,
+  // счётчики) — раньше терялись при любом редактировании, и анализ стартовал
+  // с некорректными правилами.
+  let loadedMeta = null; // { castling, enPassant, halfmove, fullmove }
   let selectedPiece = null; // {type, color} | 'eraser' | null
   let editorTurn = 'w';
 
@@ -89,6 +94,7 @@ const BoardEditor = (() => {
     // Ластик
     if (selectedPiece === 'eraser') {
       board[sq] = null;
+      loadedMeta = null; // F-126: доска изменена
       render();
       return;
     }
@@ -96,6 +102,7 @@ const BoardEditor = (() => {
     // Фигура из палитры выбрана — ставим
     if (selectedPiece && typeof selectedPiece === 'object') {
       board[sq] = { ...selectedPiece };
+      loadedMeta = null; // F-126: доска изменена
       render();
       return;
     }
@@ -140,6 +147,7 @@ const BoardEditor = (() => {
     if (dragFrom !== sq) {
       board[sq] = board[dragFrom];
       board[dragFrom] = null;
+      loadedMeta = null; // F-126: расстановка изменена — метаданные недействительны
     }
     dragFrom = null;
     render();
@@ -189,13 +197,24 @@ const BoardEditor = (() => {
       if (is(56, 'R', 'b')) castling.q = true;  // a8
     }
 
+    // F-126: доска не менялась с загрузки FEN — сохраняем исходные права
+    // рокировки/en passant/счётчики (если король с ладьёй всё ещё на местах).
+    const meta = loadedMeta || {};
+    const castlingFromMeta = { ...castling };
+    if (loadedMeta && loadedMeta.castling) {
+      const c = loadedMeta.castling;
+      if (castling.K && c.K === false) castlingFromMeta.K = false;
+      if (castling.Q && c.Q === false) castlingFromMeta.Q = false;
+      if (castling.k && c.k === false) castlingFromMeta.k = false;
+      if (castling.q && c.q === false) castlingFromMeta.q = false;
+    }
     return {
       board: [...board],
       turn: editorTurn,
-      castling,
-      enPassant: null,
-      halfmove: 0,
-      fullmove: 1,
+      castling: castlingFromMeta,
+      enPassant: loadedMeta && loadedMeta.enPassant != null ? loadedMeta.enPassant : null,
+      halfmove: meta.halfmove || 0,
+      fullmove: meta.fullmove || 1,
       history: [],
       capturedWhite: [],
       capturedBlack: []
@@ -209,6 +228,13 @@ const BoardEditor = (() => {
       const state = ChessEngine.parseFEN(input.value.trim());
       board = [...state.board];
       editorTurn = state.turn;
+      // F-126: запоминаем метаданные позиции — пока доску не тронули.
+      loadedMeta = {
+        castling: state.castling || { K: false, Q: false, k: false, q: false },
+        enPassant: state.enPassant ?? null,
+        halfmove: state.halfmove ?? 0,
+        fullmove: state.fullmove ?? 1,
+      };
       deselectAll();
       render();
       toast(T('editor.fen_loaded', 'Позиция загружена'), 'success');
