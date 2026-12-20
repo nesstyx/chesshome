@@ -698,10 +698,14 @@
         var canPlay = chessBoard.history.length === G.moves.length - 1;
         if (canPlay) { if (!chessBoard.playUCI(uci)) resyncBoard(); }
         else resyncBoard();
-        chessBoard.clearPremove();
+        // премув здесь НЕ сбрасываем: его выполнит playPremove() ниже (если партия продолжается)
       } finally { window.__CHVSC_SUPPRESS = false; }
     }
-    if (!checkEnd()) { render(); refreshStatus(); }
+    if (!checkEnd()) {
+      render(); refreshStatus();
+      // исполняем премув, поставленный игроком, пока думал бот (при окончании партии finish() его уже сбросил)
+      if (chessBoard && chessBoard.playPremove) { try { chessBoard.playPremove(); } catch (e) {} }
+    }
   }
 
   function checkEnd() {

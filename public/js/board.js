@@ -848,6 +848,30 @@ const chessBoard = (() => {
     }
   }
 
+  // Выполняет отложенный премув (если он есть и всё ещё легален).
+  // Вызывается после хода соперника: из applyOpponentMove (онлайн) и со страницы игры с компьютером.
+  function playPremove() {
+    if (!premove || gameMode !== 'online') return;
+    const pm = premove;
+    clearPremove();
+    const legalPremoves = ChessEngine.legalMoves(state, pm.from);
+    const promoPref = pm.promotion || 'Q';
+    const legalPm = legalPremoves.find(m => m.to === pm.to && (!m.promotion || m.promotion === promoPref))
+      || legalPremoves.find(m => m.to === pm.to);
+    // F-123: премув выполняется только в своей активной онлайн-партии
+    // и только если позиция не изменилась (номер полухода совпадает).
+    if (legalPm && state.board[pm.from]?.color === playerColor) {
+      const premoveGameId = gameId, premovePly = (state.history || []).length;
+      setTimeout(() => {
+        if (gameId !== premoveGameId || gameMode !== 'online') return;
+        if ((state.history || []).length !== premovePly) return; // позиция ушла (fix: premovePly захвачен ПОСЛЕ хода соперника)
+        executeMove(legalPm);
+      }, 50);
+    } else {
+      render(); // премув не выполнить — убираем подсветку
+    }
+  }
+
   function applyOpponentMove(move, serverWhiteTime, serverBlackTime) {
     if (serverWhiteTime !== undefined && serverBlackTime !== undefined) {
       whiteTime = serverWhiteTime;
@@ -865,24 +889,7 @@ const chessBoard = (() => {
     checkGameStatus();
     clockAfterRemoteMove();
 
-    if (premove && gameMode === 'online') {
-      const pm = premove;
-      clearPremove();
-      const legalPremoves = ChessEngine.legalMoves(state, pm.from);
-      const promoPref = pm.promotion || 'Q';
-      const legalPm = legalPremoves.find(m => m.to === pm.to && (!m.promotion || m.promotion === promoPref))
-        || legalPremoves.find(m => m.to === pm.to);
-      // F-123: премув выполняется только в своей активной онлайн-партии
-      // и только если позиция не изменилась (номер полухода совпадает).
-      if (legalPm && state.board[pm.from]?.color === playerColor) {
-        const premoveGameId = gameId, premovePly = (state.history || []).length;
-        setTimeout(() => {
-          if (gameId !== premoveGameId || gameMode !== 'online') return;
-          if ((state.history || []).length !== premovePly) return; // позиция ушла (fix: premovePly захвачен ПОСЛЕ хода соперника)
-          executeMove(legalPm);
-        }, 50);
-      }
-    }
+    playPremove();
 
     render();
   }
@@ -1562,6 +1569,7 @@ const chessBoard = (() => {
     resyncFromServer,
     syncClockFromServer,
     clearPremove,
+    playPremove,
     clearAnnotations,
     onGameEnded,
     initSizeSlider,
