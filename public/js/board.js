@@ -877,7 +877,7 @@ const chessBoard = (() => {
         const premoveGameId = gameId, premovePly = (state.history || []).length;
         setTimeout(() => {
           if (gameId !== premoveGameId || gameMode !== 'online') return;
-          if ((state.history || []).length !== premovePly + 1) return; // позиция ушла
+          if ((state.history || []).length !== premovePly) return; // позиция ушла (fix: premovePly захвачен ПОСЛЕ хода соперника)
           executeMove(legalPm);
         }, 50);
       }
