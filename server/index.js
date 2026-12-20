@@ -4,6 +4,8 @@
 // синхронизация кэшей). Регистрируется до routes: пути /internal/* не
 // пересекаются с API, но порядок гарантирует их приоритет.
 require('./internal-bridge');
+// audit — журнал событий и сигналы устройства; до routes, чтобы ловить все запросы
+require('./audit');
 require('./routes');
 require('./sockets');
 

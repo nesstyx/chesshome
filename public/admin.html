@@ -75,6 +75,19 @@
           <div style="text-align:center;padding:40px;grid-column:1/-1"><div class="spinner" style="margin:0 auto"></div></div>
         </div>
         <div class="settings-section" style="margin-bottom:16px">
+          <div class="settings-title" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">📡 Живая лента событий
+            <span id="feed-state" style="font-size:12px;font-weight:400;color:var(--text-muted)"></span>
+            <select class="form-input" id="feed-type" onchange="feedReset()" style="width:auto;margin-left:auto">
+              <option value="">Все события</option><option value="ws:">Сокеты (чат, игры, ЛС…)</option>
+              <option value="http">Действия по HTTP</option><option value="admin:">Действия админов</option>
+            </select>
+            <label style="font-size:12px;font-weight:400;color:var(--text-muted)"><input type="checkbox" id="feed-nosvc" checked onchange="feedReset()"> без служебных</label>
+            <input class="form-input" id="feed-q" placeholder="🔍 фильтр…" oninput="feedFilter()" style="width:150px">
+            <button class="btn btn-ghost btn-sm" id="feed-pause" onclick="feedTogglePause()">⏸</button>
+          </div>
+          <div id="feed-list" style="margin-top:10px;max-height:420px;overflow-y:auto;font-size:13px"></div>
+        </div>
+        <div class="settings-section" style="margin-bottom:16px">
           <div class="settings-title">📈 Регистрации за 14 дней</div>
           <div id="dash-reg-chart" style="margin-top:14px"></div>
         </div>
@@ -871,6 +884,9 @@ function renderUserList(users, container) {
     const twBtn = document.createElement('button'); twBtn.className='btn btn-ghost btn-sm'; twBtn.title='Показать твинков (по IP/устройству)'; twBtn.textContent='🕵';
     twBtn.onclick = () => { switchTab('tab-twinks'); document.getElementById('twinks-filter').value = u.username; };
     btns.appendChild(twBtn);
+    const dosBtn = document.createElement('button'); dosBtn.className='btn btn-ghost btn-sm'; dosBtn.title='Досье пользователя'; dosBtn.textContent='🗂';
+    dosBtn.onclick = () => openDossier(u.username);
+    btns.appendChild(dosBtn);
     if (u.username === currentUser.username) {
       const s = document.createElement('span'); s.style.cssText='color:var(--text-muted);font-size:12px'; s.textContent='это вы'; btns.appendChild(s);
     } else if (u.banned) {
@@ -1909,6 +1925,76 @@ async function loadAdminLogs() {
 }
 
 adminInit();
+</script>
+<script>
+/* ── ЛЕНТА СОБЫТИЙ + ДОСЬЕ ПОЛЬЗОВАТЕЛЯ ─────────────────────── */
+let feedLast = 0, feedPaused = false;
+function feedTogglePause() { feedPaused = !feedPaused; document.getElementById('feed-pause').textContent = feedPaused ? '▶' : '⏸'; }
+function feedReset() { feedLast = 0; document.getElementById('feed-list').innerHTML = ''; feedPoll(true); }
+function feedFilter() {
+  const q = document.getElementById('feed-q').value.toLowerCase();
+  document.querySelectorAll('#feed-list .feed-row').forEach(r => r.style.display = !q || r.textContent.toLowerCase().includes(q) ? '' : 'none');
+}
+function evSummary(e) {
+  const m = e.meta || {};
+  if (e.type === 'http') return m.m + ' ' + m.url + ' → ' + m.status;
+  if (m.len != null) return 'сообщение, ' + m.len + ' симв. (текст — во вкладке «Переписки»)';
+  return m.preview && m.preview !== 'null' ? m.preview : '';
+}
+function userLink(u) {
+  return u ? '<a href="#" data-u="' + escapeHtml(u) + '" onclick="openDossier(this.dataset.u);return false" style="color:var(--accent);font-weight:600">' + escapeHtml(u) + '</a>' : '<span style="color:var(--text-muted)">гость</span>';
+}
+async function feedPoll(force) {
+  if (feedPaused && !force) return;
+  const dash = document.getElementById('panel-dashboard');
+  if (!dash || dash.style.display === 'none' || document.hidden) return;
+  try {
+    const t = document.getElementById('feed-type').value;
+    const rows = await apiGet('/admin/events?since=' + feedLast + '&limit=100' + (document.getElementById('feed-nosvc').checked ? '&nosvc=1' : '') + (t ? '&type=' + encodeURIComponent(t) : ''));
+    document.getElementById('feed-state').textContent = '● онлайн';
+    if (!rows.length) return;
+    rows.sort((a, b) => a.id - b.id);
+    const list = document.getElementById('feed-list');
+    rows.forEach(e => {
+      feedLast = Math.max(feedLast, e.id);
+      const d = document.createElement('div'); d.className = 'feed-row';
+      d.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--border);line-height:1.5';
+      const col = e.type.startsWith('admin') ? '#e74c3c' : e.type.startsWith('ws:') ? 'var(--accent)' : 'var(--text-secondary)', sp = 'margin-right:10px';
+      d.innerHTML = '<span style="float:right;color:var(--text-muted);font-size:11px">' + escapeHtml(e.ip || '') + '</span>'
+        + '<span style="' + sp + ';color:var(--text-muted);font-size:11px">' + new Date(e.ts).toLocaleTimeString('ru-RU') + '</span>'
+        + '<span style="' + sp + ';color:' + col + ';font-size:12px;font-weight:700">' + escapeHtml(e.type) + '</span>'
+        + '<span style="' + sp + '">' + userLink(e.actor) + (e.target ? ' <span style="color:var(--text-muted)">→</span> ' + userLink(e.target) : '') + '</span>'
+        + '<span style="color:var(--text-secondary);word-break:break-all">' + escapeHtml(evSummary(e)) + '</span>';
+      list.prepend(d);
+    });
+    while (list.children.length > 300) list.lastChild.remove();
+    feedFilter();
+  } catch (e) { document.getElementById('feed-state').textContent = '○ нет связи'; }
+}
+setInterval(feedPoll, 4000); setTimeout(feedPoll, 1500);
+
+async function openDossier(username) {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:9999;overflow:auto;padding:28px 12px;display:flex;justify-content:center;align-items:flex-start';
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  ov.innerHTML = '<div class="settings-section" style="max-width:920px;width:100%"><div class="spinner" style="margin:30px auto"></div></div>';
+  document.body.appendChild(ov);
+  const box = ov.firstChild, sec = (t, h) => '<div class="settings-title" style="margin:18px 0 8px">' + t + '</div>' + h;
+  try {
+    const d = await apiGet('/admin/user/' + encodeURIComponent(username) + '/dossier');
+    const rows = (a, f) => a.length ? '<table style="width:100%;font-size:12px;border-collapse:collapse">' + a.map(f).join('') + '</table>' : '<div style="color:var(--text-muted);font-size:13px">нет данных</div>';
+    const td = 'padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:top';
+    const lk = d.linked.map(l => '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">'
+      + '<div style="width:130px;height:8px;background:var(--bg-hover);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + l.score + '%;background:' + (l.score >= 70 ? '#e74c3c' : l.score >= 40 ? '#e0a030' : '#6d7190') + '"></div></div>'
+      + '<b style="min-width:38px">' + l.score + '%</b>' + userLink(l.username)
+      + '<span style="color:var(--text-muted);font-size:12px">' + escapeHtml(l.why.join(', ')) + '</span></div>').join('');
+    box.innerHTML = '<div style="display:flex;align-items:center"><h2 style="flex:1">🗂 ' + escapeHtml(d.user.username || username) + '</h2><button class="btn btn-ghost btn-sm" onclick="this.closest(\'div[style*=fixed]\').remove()">✕</button></div>'
+      + sec('Профиль', rows(Object.entries(d.user), ([k, v]) => '<tr><td style="' + td + ';color:var(--text-muted);width:180px">' + escapeHtml(k) + '</td><td style="' + td + '">' + escapeHtml(typeof v === 'object' ? JSON.stringify(v) : String(v)) + '</td></tr>'))
+      + sec('🕵 Возможные связанные аккаунты <span style="font-weight:400;font-size:12px;color:var(--text-muted)">— подсказка для проверки, не приговор</span>', lk || '<div style="color:var(--text-muted);font-size:13px">совпадений нет</div>')
+      + sec('🧬 Сигналы устройства', rows(d.signals, s => '<tr><td style="' + td + '">' + escapeHtml(s.kind) + '</td><td style="' + td + ';font-family:var(--font-mono)">' + escapeHtml(s.value.slice(0, 40)) + '</td><td style="' + td + '">×' + s.hits + '</td><td style="' + td + ';color:var(--text-muted)">' + new Date(s.last_seen).toLocaleString('ru-RU') + '</td></tr>'))
+      + sec('📜 Последние события', rows(d.events, e => '<tr><td style="' + td + ';color:var(--text-muted);white-space:nowrap">' + new Date(e.ts).toLocaleString('ru-RU') + '</td><td style="' + td + '">' + escapeHtml(e.type) + (e.target && e.target !== username.toLowerCase() ? ' → ' + e.target : '') + (e.actor && e.actor !== username.toLowerCase() ? ' ← ' + e.actor : '') + '</td><td style="' + td + '">' + escapeHtml(evSummary(e)) + '</td><td style="' + td + ';color:var(--text-muted)">' + escapeHtml(e.ip || '') + '</td></tr>'));
+  } catch (e) { box.innerHTML = '<p style="color:var(--red)">Ошибка: ' + escapeHtml(e.message) + '</p>'; }
+}
 </script>
 </body>
 </html>
