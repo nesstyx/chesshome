@@ -58,6 +58,8 @@
   /* ── Колонка доски ───────────────────────────────── */
   .vsc-boardcol { min-width: 0; }
   .vsc .board-wrapper { position: relative; margin: 0 auto; display: flex; justify-content: center; }
+  /* Доска не должна сжиматься по ширине (иначе при заданной высоте она становится прямоугольной) */
+  .vsc #chess-board { flex: 0 0 auto; }
   /* Подстраховка, если в main.css нет стилей ручки ресайза общей доски */
   .vsc .board-resize-handle {
     position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px;
@@ -704,7 +706,8 @@
     if (!checkEnd()) {
       render(); refreshStatus();
       // исполняем премув, поставленный игроком, пока думал бот (при окончании партии finish() его уже сбросил)
-      if (chessBoard && chessBoard.playPremove) { try { chessBoard.playPremove(); } catch (e) {} }
+      if (chessBoard && chessBoard.playPremove) { try { chessBoard.playPremove(); } catch (e) { console.error('[vsc] playPremove:', e); } }
+      else if (chessBoard) console.warn('[vsc] В js/board.js нет playPremove() — загружена СТАРАЯ версия board.js, премувы работать не будут.');
     }
   }
 
@@ -1225,9 +1228,27 @@
 
   // Ширина колонки доски = ширина #chess-board (board.js сам задаёт размер)
   var vscEl = document.querySelector('.vsc');
+  // Берём размер из inline-стиля, который выставляет board.js (а не offsetWidth: он бывает сжат),
+  // и следим за его изменениями — ресайз мышью, слайдер, resize окна, «Авто».
+  var boardObserved = null;
   function fitBoardWidth() {
     var b = document.getElementById('chess-board');
-    if (b && b.offsetWidth) vscEl.style.setProperty('--bs', b.offsetWidth + 'px');
+    if (!b) return;
+    if (boardObserved !== b && window.MutationObserver) {
+      boardObserved = b;
+      new MutationObserver(fitBoardWidth).observe(b, { attributes: true, attributeFilter: ['style'] });
+    }
+    var w = parseFloat(b.style.width) || b.offsetWidth;
+    if (!w) return;
+    // на узких экранах (одна колонка) доска не должна быть шире экрана
+    if (window.innerWidth <= 960) {
+      var cap = Math.max(260, vscEl.clientWidth - 32);
+      if (w > cap) {
+        w = cap;
+        b.style.width = cap + 'px'; b.style.height = cap + 'px'; // повторный вызов уже ничего не изменит
+      }
+    }
+    vscEl.style.setProperty('--bs', w + 'px');
   }
   document.addEventListener('board:render', fitBoardWidth);
   window.addEventListener('resize', fitBoardWidth);

@@ -795,12 +795,16 @@ const chessBoard = (() => {
   function handleDragEnd() {}
   function handleDrop() {}
 
+  function pmLog() { if (window.CH_DEBUG_PREMOVE) console.log('[premove]', ...arguments); }
+
   function setPremove(from, to, promotion) {
+    pmLog('поставлен', from, '->', to, '| mode=' + gameMode, 'playerColor=' + playerColor);
     premove = { from, to, promotion: promotion || null };
     premoveSquares = [from, to];
   }
 
   function clearPremove() {
+    if (premove) pmLog('сброшен', new Error().stack.split('\n').slice(2, 4).join(' <- ').trim());
     premove = null;
     premoveSquares = [];
   }
@@ -851,6 +855,7 @@ const chessBoard = (() => {
   // Выполняет отложенный премув (если он есть и всё ещё легален).
   // Вызывается после хода соперника: из applyOpponentMove (онлайн) и со страницы игры с компьютером.
   function playPremove() {
+    pmLog('playPremove вызван | premove=', premove, 'mode=' + gameMode);
     if (!premove || gameMode !== 'online') return;
     const pm = premove;
     clearPremove();
@@ -863,11 +868,13 @@ const chessBoard = (() => {
     if (legalPm && state.board[pm.from]?.color === playerColor) {
       const premoveGameId = gameId, premovePly = (state.history || []).length;
       setTimeout(() => {
-        if (gameId !== premoveGameId || gameMode !== 'online') return;
-        if ((state.history || []).length !== premovePly) return; // позиция ушла (fix: premovePly захвачен ПОСЛЕ хода соперника)
+        if (gameId !== premoveGameId || gameMode !== 'online') { pmLog('отмена: другая партия/режим'); return; }
+        if ((state.history || []).length !== premovePly) { pmLog('отмена: позиция изменилась', (state.history || []).length, '!=', premovePly); return; } // позиция ушла (fix: premovePly захвачен ПОСЛЕ хода соперника)
+        pmLog('выполняю', legalPm);
         executeMove(legalPm);
       }, 50);
     } else {
+      pmLog('премув нелегален или фигура не наша', 'legalPm=', legalPm, 'piece=', state.board[pm.from]);
       render(); // премув не выполнить — убираем подсветку
     }
   }
