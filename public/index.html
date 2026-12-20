@@ -2002,6 +2002,126 @@
 .ny-on.ny-nogarland .ch-report-wrap::before { display: none; }
 /* NEW YEAR — END */
 </style>
+<style id="game-panel-v2">
+/* ── GAME PANEL v2 (вкладки Ходы / Чат / Инфо) ───────────────── */
+#page-game .game-panel {
+  align-self: stretch; gap: 0;
+  min-width: 280px; max-width: 360px; min-height: 440px;
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.gp-tabs { display: flex; background: var(--bg-secondary); border-bottom: 1px solid var(--border); }
+.gp-tab {
+  flex: 1; position: relative; padding: 13px 8px 11px;
+  background: none; border: 0; border-bottom: 3px solid transparent;
+  color: var(--text-secondary); font-family: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; transition: color .15s, background .15s, border-color .15s;
+}
+.gp-tab:hover { color: var(--text-primary); background: var(--bg-hover); }
+.gp-tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+.gp-dot {
+  display: none; position: absolute; top: 9px; left: calc(50% + 24px);
+  width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+}
+.gp-tab.has-new .gp-dot { display: block; }
+
+.gp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.gp-pane { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.gp-pane.active { display: flex; }
+
+.gp-opening {
+  display: flex; align-items: center; min-height: 40px; padding: 9px 14px;
+  font-size: 13px; font-weight: 600; color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+/* список ходов */
+#page-game .moves-list {
+  flex: 1; min-height: 0; max-height: none !important;
+  border: 0; border-radius: 0; background: transparent; overflow-y: auto;
+}
+#page-game .moves-table { font-family: inherit; font-size: 14px; font-weight: 700; }
+#page-game .moves-table tr:nth-child(odd) { background: rgba(255,255,255,.025); }
+#page-game .moves-table td { padding: 5px 8px; font-size: 14px; }
+#page-game .moves-table td:first-child {
+  width: 36px; padding-left: 14px; color: var(--text-muted); font-weight: 700;
+}
+#page-game .move-cell { padding: 4px 8px; border-radius: 6px; }
+.mv-fig { font-size: 17px; line-height: 1; margin-right: 4px; vertical-align: -1px; opacity: .9; font-variant-emoji: text; }
+
+/* время хода справа */
+.moves-table td.mv-times {
+  width: 66px; padding: 2px 12px 2px 4px !important;
+  font: 600 10px/1.35 var(--font-mono); color: var(--text-muted); vertical-align: middle;
+}
+.mv-t { display: flex; align-items: center; gap: 5px; min-height: 13px; white-space: nowrap; }
+.mv-t i { display: inline-block; height: 9px; min-width: 3px; border-radius: 2px; }
+.mv-t.w i { background: #e8e9f0; }
+.mv-t.b i { background: #6d7190; }
+
+/* кнопки навигации */
+#page-game .nav-btn-row {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px 12px 6px;
+}
+#page-game .nav-btn-row .btn {
+  height: 42px; padding: 0; min-width: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-hover); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--text-primary);
+}
+#page-game .nav-btn-row .btn:hover { border-color: var(--accent); color: var(--accent); }
+#page-game .nav-btn-row svg { width: 18px; height: 18px; fill: currentColor; }
+
+/* нижняя строка: ничья / сдаться / анализ ... перевернуть */
+#page-game .game-actions {
+  display: flex; align-items: center; justify-content: flex-start;
+  flex-wrap: nowrap; gap: 2px; padding: 4px 8px 12px;
+}
+#page-game .game-actions .btn {
+  background: none; border: 0; box-shadow: none; color: var(--text-secondary);
+  font-size: 13px; font-weight: 700; padding: 7px 8px; border-radius: 8px; white-space: nowrap;
+}
+#page-game .game-actions .btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+#page-game .game-actions .btn-danger:hover { color: #e74c3c; }
+.ga-spacer { flex: 1; }
+/* «Анализ» только после окончания партии */
+#page-game .game-actions [data-ga="analysis"] { display: none; }
+#page-game .game-panel.gp-over .game-actions [data-ga="analysis"] { display: inline-flex; }
+.ga-flip svg { width: 20px; height: 20px; display: block; }
+.game-panel .rematch-box { margin: 0 10px 12px; }
+#page-game #premove-indicator { padding: 6px 0; }
+
+/* чат во вкладке */
+#page-game .game-chat-panel {
+  display: flex !important; flex: 1; height: auto; min-height: 0;
+  border: 0; border-radius: 0; background: transparent;
+}
+
+/* инфо */
+.gp-info-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; }
+.gi-label {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 14px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+.gi-label:first-child { margin-top: 0; }
+.gi-player {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 0; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--border);
+}
+.gi-rt { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.gi-copy {
+  background: none; border: 0; color: var(--accent); font: inherit;
+  font-size: 11px; text-transform: none; letter-spacing: 0; cursor: pointer;
+}
+.gp-info-scroll .board-size-control { margin-top: 18px; }
+
+@media (max-width: 768px) {
+  #page-game .game-panel { min-height: 0; max-width: 100%; }
+  #page-game .gp-body { flex: none; height: 230px; }
+  #page-game .moves-table td { font-size: 13px; padding: 3px 6px; }
+}
+</style>
 </head>
 <body>
 
@@ -2442,55 +2562,84 @@
       </div>
 
       <div class="game-panel">
-        <div class="moves-list">
-          <table class="moves-table">
-            <tbody id="moves-table-body"></tbody>
-          </table>
+
+        <div class="gp-tabs" role="tablist">
+          <button type="button" class="gp-tab active" data-gp-tab="moves" role="tab">Ходы</button>
+          <button type="button" class="gp-tab" data-gp-tab="chat" role="tab">Чат<i class="gp-dot"></i></button>
+          <button type="button" class="gp-tab" data-gp-tab="info" role="tab">Инфо</button>
+        </div>
+
+        <div class="gp-body">
+
+          <!-- ХОДЫ -->
+          <div class="gp-pane active" data-gp-pane="moves">
+            <div class="gp-opening"><span id="gp-opening-name">Начальная позиция</span></div>
+            <div class="moves-list">
+              <table class="moves-table">
+                <tbody id="moves-table-body"></tbody>
+              </table>
+            </div>
+            <div id="premove-indicator" onclick="chessBoard.clearPremove();chessBoard.render()" title="Нажми чтобы отменить" data-i18n-title="game.premove_cancel" data-i18n-html="game.premove_on">
+              🟠 Преймув запланирован — <u>отменить</u>
+            </div>
+          </div>
+
+          <!-- ЧАТ -->
+          <div class="gp-pane" data-gp-pane="chat">
+            <div class="game-chat-panel">
+              <div class="chat-messages" id="chat-messages"></div>
+              <div class="chat-input-row">
+                <input class="chat-input" id="chat-input" placeholder="Сообщение..." maxlength="300" data-i18n-placeholder="game.chat_placeholder"
+                  onkeydown="if(event.key==='Enter')sendChatMsg()">
+                <button class="btn btn-primary btn-sm" onclick="sendChatMsg()">→</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ИНФО -->
+          <div class="gp-pane" data-gp-pane="info">
+            <div class="gp-info-scroll">
+              <div class="gi-label">Игроки</div>
+              <div class="gi-player"><span id="gi-top-name">—</span><span class="gi-rt" id="gi-top-rt"></span></div>
+              <div class="gi-player"><span id="gi-bottom-name">—</span><span class="gi-rt" id="gi-bottom-rt"></span></div>
+
+              <div class="gi-label">FEN <button type="button" class="gi-copy" onclick="gpCopyFen()">Копировать</button></div>
+              <div style="font-size:11px;color:var(--text-muted);word-break:break-all" id="current-fen"></div>
+
+              <div class="board-size-control">
+                <div class="board-size-header">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style="opacity:.6"><rect x="1" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="8" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="8" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+                  <span data-i18n="game.board_size">Размер доски</span>
+                </div>
+                <div class="board-size-slider-row">
+                  <span class="board-size-icon-sm">▫</span>
+                  <input type="range" id="board-size-slider" min="280" max="800" step="10" value="500" class="board-size-range">
+                  <span class="board-size-icon-lg">▪</span>
+                </div>
+                <div class="board-size-value-row">
+                  <span id="board-size-label" class="board-size-label" data-i18n="game.auto">Авто</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
         </div>
 
         <div class="nav-btn-row">
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoFirst()" title="Начало" data-i18n-title="game.title_first">⏮</button>
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoPrev()" title="Назад" data-i18n-title="game.title_prev">◀</button>
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoNext()" title="Вперёд" data-i18n-title="game.title_next">▶</button>
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoLast()" title="Конец" data-i18n-title="game.title_last">⏭</button>
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.flipBoard()" title="Перевернуть" data-i18n-title="game.title_flip">↕</button>
-        </div>
-        <div id="premove-indicator" onclick="chessBoard.clearPremove();chessBoard.render()" title="Нажми чтобы отменить" data-i18n-title="game.premove_cancel" data-i18n-html="game.premove_on">
-          🟠 Преймув запланирован — <u>отменить</u>
+          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoFirst()" title="Начало" data-i18n-title="game.title_first"><svg viewBox="0 0 24 24"><path d="M6 5h2.4v14H6zM9.5 12 19 5v14z"/></svg></button>
+          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoPrev()" title="Назад" data-i18n-title="game.title_prev"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoNext()" title="Вперёд" data-i18n-title="game.title_next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="btn btn-ghost btn-sm" onclick="chessBoard.gotoLast()" title="Конец" data-i18n-title="game.title_last"><svg viewBox="0 0 24 24"><path d="M15.6 5H18v14h-2.4zM14.5 12 5 5v14z"/></svg></button>
         </div>
 
         <div class="game-actions">
-          <button class="btn btn-ghost btn-sm" onclick="chessBoard.offerDraw()" title="Предложить ничью" data-i18n-title="game.btn_draw">🤝</button>
+          <button class="btn btn-ghost btn-sm" onclick="chessBoard.offerDraw()" title="Предложить ничью" data-i18n-title="game.btn_draw"><b>½</b> Ничья</button>
           <button class="btn btn-danger btn-sm" onclick="chessBoard.resign()" data-i18n="game.btn_resign">🏳 Сдаться</button>
-          <button class="btn btn-secondary btn-sm" onclick="analyzeCurrentGame()" data-i18n="game.btn_analysis">🔍 Анализ</button>
+          <button class="btn btn-secondary btn-sm" data-ga="analysis" onclick="analyzeCurrentGame()" data-i18n="game.btn_analysis">🔍 Анализ</button>
+          <span class="ga-spacer"></span>
+          <button class="btn btn-ghost btn-sm ga-flip" onclick="chessBoard.flipBoard()" title="Перевернуть" data-i18n-title="game.title_flip"><svg viewBox="0 0 24 24"><path d="M7 4v13M3.5 13.5 7 17l3.5-3.5M17 20V7M13.5 10.5 17 7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
 
-
-        <div class="board-size-control">
-          <div class="board-size-header">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style="opacity:.6"><rect x="1" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="8" y="1" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="1" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="8" y="8" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
-            <span data-i18n="game.board_size">Размер доски</span>
-          </div>
-          <div class="board-size-slider-row">
-            <span class="board-size-icon-sm">▫</span>
-            <input type="range" id="board-size-slider" min="280" max="800" step="10" value="500" class="board-size-range">
-            <span class="board-size-icon-lg">▪</span>
-          </div>
-          <div class="board-size-value-row">
-            <span id="board-size-label" class="board-size-label" data-i18n="game.auto">Авто</span>
-          </div>
-        </div>
-
-        <div class="game-chat-panel">
-          <div class="chat-messages" id="chat-messages"></div>
-          <div class="chat-input-row">
-            <input class="chat-input" id="chat-input" placeholder="Сообщение..." maxlength="300" data-i18n-placeholder="game.chat_placeholder"
-              onkeydown="if(event.key==='Enter')sendChatMsg()">
-            <button class="btn btn-primary btn-sm" onclick="sendChatMsg()">→</button>
-          </div>
-        </div>
-
-        <div style="font-size:11px;color:var(--text-muted);word-break:break-all" id="current-fen"></div>
       </div>
     </div>
   </div>
@@ -3177,7 +3326,7 @@ window.__pzLbMode = (function(){ try { return localStorage.getItem('pzLbMode') =
   };
 })();
 </script>
-<script src="/js/app/core.js"></script>
+<script src="/js/app/core.js?v=20261220-1"></script>
 <script src="/js/app/profile.js"></script>
 <script src="/js/app/game.js"></script>
 <script src="/js/app/chat.js"></script>
@@ -3185,13 +3334,13 @@ window.__pzLbMode = (function(){ try { return localStorage.getItem('pzLbMode') =
 <script src="/js/app/analysis.js"></script>
 <script src="/js/app/report.js"></script>
 <script src="/js/app/admin.js"></script>
-<script src="/js/app/rejoin.js"></script>
+<script src="/js/app/rejoin.js?v=20261220-1"></script>
 <script src="/js/app/online.js"></script>
 <script src="/js/app/puzzles.js"></script>
 <script src="/js/app/dm.js"></script>
 <script src="/js/app/boot.js"></script>
 <script src="/js/ping-widget.js"></script>
-<script src="/js/board.js"></script>
+<script src="/js/board.js?v=20261220-1"></script>
 <script src="/js/stockfish-ui.js"></script>
 <script src="/js/editor.js"></script>
 <script>
@@ -5153,6 +5302,224 @@ function toggleFaq(btn) {
   if (!reduce) requestAnimationFrame(frame);
 })();
 // ══ NEW YEAR — END ══
+</script>
+<script>
+/* ── GAME PANEL v2: вкладки, фигурки, время хода, дебют ─────────── */
+(function () {
+  'use strict';
+  var EN = (document.documentElement.lang || '').toLowerCase().indexOf('en') === 0;
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  /* ---------- вкладки ---------- */
+  var TABS = { moves: ['Ходы', 'Moves'], chat: ['Чат', 'Chat'], info: ['Инфо', 'Info'] };
+  if (EN) $$('.gp-tab').forEach(function (t) {
+    var txt = t.firstChild; if (txt && txt.nodeType === 3) txt.nodeValue = TABS[t.dataset.gpTab][1];
+  });
+
+  function setTab(name) {
+    $$('.gp-tab').forEach(function (t) { t.classList.toggle('active', t.dataset.gpTab === name); });
+    $$('.gp-pane').forEach(function (p) { p.classList.toggle('active', p.dataset.gpPane === name); });
+    if (name === 'chat') {
+      $('.gp-tab[data-gp-tab="chat"]').classList.remove('has-new');
+      var c = document.getElementById('chat-messages'); if (c) c.scrollTop = c.scrollHeight;
+    }
+    if (name === 'info') refreshInfo();
+  }
+  $$('.gp-tab').forEach(function (t) { t.addEventListener('click', function () { setTab(t.dataset.gpTab); }); });
+
+  // точка на вкладке «Чат» при новом сообщении от соперника
+  var chatEl = document.getElementById('chat-messages');
+  if (chatEl) new MutationObserver(function (muts) {
+    if (chatEl._restoringChat) return;
+    var pane = $('.gp-pane[data-gp-pane="chat"]');
+    if (pane.classList.contains('active')) return;
+    muts.forEach(function (m) {
+      Array.prototype.forEach.call(m.addedNodes, function (n) {
+        if (n.nodeType === 1 && n.style.textAlign !== 'right')
+          $('.gp-tab[data-gp-tab="chat"]').classList.add('has-new');
+      });
+    });
+  }).observe(chatEl, { childList: true });
+
+  /* ---------- инфо ---------- */
+  function txt(id) { var e = document.getElementById(id); return e ? e.textContent.trim() : ''; }
+  function refreshInfo() {
+    $('#gi-top-name').textContent = txt('player-top-name') || '—';
+    $('#gi-top-rt').textContent = txt('rating-top');
+    $('#gi-bottom-name').textContent = txt('player-bottom-name') || '—';
+    $('#gi-bottom-rt').textContent = txt('rating-bottom');
+  }
+  window.gpCopyFen = function () {
+    var f = txt('current-fen'); if (!f) return;
+    try {
+      navigator.clipboard.writeText(f);
+      if (typeof toast === 'function') toast(EN ? 'FEN copied' : 'FEN скопирован');
+    } catch (e) {}
+  };
+
+  /* ---------- дебюты: «ходы|рус|eng», побеждает самый длинный префикс ---------- */
+  var OPENINGS = [
+    'e4|Королевская пешка|King\'s Pawn Game', 'e4 e5|Открытая игра|King\'s Pawn Game',
+    'e4 e5 Nf3|Открытая игра|King\'s Knight Opening',
+    'e4 e5 Nf3 Nc6 Bb5|Испанская партия|Ruy Lopez',
+    'e4 e5 Nf3 Nc6 Bc4|Итальянская партия|Italian Game',
+    'e4 e5 Nf3 Nc6 Bc4 Bc5|Итальянская партия: Джуоко Пьяно|Giuoco Piano',
+    'e4 e5 Nf3 Nc6 Bc4 Nf6|Защита двух коней|Two Knights Defense',
+    'e4 e5 Nf3 Nc6 d4|Шотландская партия|Scotch Game',
+    'e4 e5 Nf3 Nc6 Nc3 Nf6|Партия четырёх коней|Four Knights Game',
+    'e4 e5 Nf3 Nf6|Русская партия|Petrov\'s Defense',
+    'e4 e5 f4|Королевский гамбит|King\'s Gambit',
+    'e4 e5 Nc3|Венская партия|Vienna Game',
+    'e4 e5 Bc4|Слоновая партия|Bishop\'s Opening',
+    'e4 e5 d4|Центральная партия|Center Game',
+    'e4 c5|Сицилианская защита|Sicilian Defense',
+    'e4 c5 c3|Сицилианская защита: Алапин|Sicilian Defense: Alapin',
+    'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6|Сицилианская защита: Найдорф|Sicilian Defense: Najdorf',
+    'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6|Сицилианская защита: Дракон|Sicilian Defense: Dragon',
+    'e4 e6|Французская защита|French Defense',
+    'e4 c6|Защита Каро-Канн|Caro-Kann Defense',
+    'e4 d5|Скандинавская защита|Scandinavian Defense',
+    'e4 d6|Защита Пирца|Pirc Defense',
+    'e4 Nf6|Защита Алёхина|Alekhine\'s Defense',
+    'e4 g6|Современная защита|Modern Defense',
+    'd4|Ферзевая пешка|Queen\'s Pawn Game',
+    'd4 d5 c4|Ферзевый гамбит|Queen\'s Gambit',
+    'd4 d5 c4 e6|Отказанный ферзевый гамбит|Queen\'s Gambit Declined',
+    'd4 d5 c4 dxc4|Принятый ферзевый гамбит|Queen\'s Gambit Accepted',
+    'd4 d5 c4 c6|Славянская защита|Slav Defense',
+    'd4 d5 Bf4|Лондонская система|London System',
+    'd4 d5 Nf3 Nf6 Bf4|Лондонская система|London System',
+    'd4 Nf6|Индийская защита|Indian Defense',
+    'd4 Nf6 Bg5|Атака Тромповского|Trompowsky Attack',
+    'd4 Nf6 c4 g6|Королевская индийская защита|King\'s Indian Defense',
+    'd4 Nf6 c4 g6 Nc3 d5|Защита Грюнфельда|Grünfeld Defense',
+    'd4 Nf6 c4 e6 Nc3 Bb4|Защита Нимцовича|Nimzo-Indian Defense',
+    'd4 Nf6 c4 e6 Nf3 b6|Ферзевая индийская защита|Queen\'s Indian Defense',
+    'd4 f5|Голландская защита|Dutch Defense',
+    'c4|Английское начало|English Opening',
+    'Nf3|Дебют Рети|Zukertort Opening',
+    'f4|Дебют Бёрда|Bird Opening',
+    'b3|Дебют Нимцовича-Ларсена|Nimzo-Larsen Attack',
+    'b4|Польский дебют|Polish Opening',
+    'g4|Дебют Гроба|Grob Opening',
+    'Na3|Атака натрия|Sodium Attack'
+  ].map(function (s) { var p = s.split('|'); return { m: p[0].split(' '), ru: p[1], en: p[2] }; });
+
+  function openingFor(sans) {
+    var best = null;
+    OPENINGS.forEach(function (o) {
+      if (o.m.length > sans.length || (best && o.m.length <= best.m.length)) return;
+      for (var i = 0; i < o.m.length; i++) if (o.m[i] !== sans[i]) return;
+      best = o;
+    });
+    return best;
+  }
+
+  /* ---------- список ходов: фигурки + время ---------- */
+  var FIG = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞' };
+  var tbody = document.getElementById('moves-table-body');
+  if (!tbody) return;
+  var state = { key: null, n: 0, times: [], last: Date.now() };
+
+  function gameKey() { try { return (window.chessBoard && chessBoard.gameId) || 'local'; } catch (e) { return 'local'; } }
+  function loadTimes(k) { try { var s = sessionStorage.getItem('ch_mvt_' + k); return s ? JSON.parse(s) : []; } catch (e) { return []; } }
+  function saveTimes() { try { sessionStorage.setItem('ch_mvt_' + state.key, JSON.stringify(state.times)); } catch (e) {} }
+  function fmt(t) {
+    if (t < 10) return t.toFixed(1) + 's';
+    if (t < 60) return Math.round(t) + 's';
+    var m = Math.floor(t / 60), s = Math.round(t % 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  /* ---------- «Анализ» доступен только после конца партии ---------- */
+  var panel = $('.game-panel');
+  function setOver(v) { if (panel) panel.classList.toggle('gp-over', !!v); }
+  ['rematchOnGameEnded', 'presenceOnGameEnded', 'h2hOnGameEnded'].forEach(function (fn) {
+    var orig = window[fn];
+    if (typeof orig !== 'function') return;
+    window[fn] = function () { setOver(true); return orig.apply(this, arguments); };
+  });
+  var resEl = document.getElementById('modal-game-result');
+  if (resEl) new MutationObserver(function () {
+    if (resEl.classList.contains('open')) setOver(true);
+  }).observe(resEl, { attributes: true, attributeFilter: ['class'] });
+
+  var obs = new MutationObserver(decorate);
+
+  function decorate() {
+    obs.disconnect();
+    try {
+      var rows = $$('tr', tbody), plies = [];
+      rows.forEach(function (tr) {
+        $$('.move-cell', tr).forEach(function (c) {
+          var f = c.querySelector('.mv-fig');
+          var san = f ? c.dataset.san : c.textContent.trim();
+          if (san) plies.push({ c: c, san: san, tr: tr, i: plies.length });
+        });
+      });
+
+      // время хода — по моменту появления хода в списке (приблизительно)
+      var key = gameKey(), now = Date.now(), n = plies.length;
+      if (key !== state.key) {
+        state.key = key; state.times = loadTimes(key); state.n = n; state.last = now; setOver(false);
+      } else if (n < state.n || n === 0) {
+        state.times = []; state.n = n; state.last = now; saveTimes(); if (n === 0) setOver(false);
+      } else if (n > state.n) {
+        var single = (n - state.n === 1);
+        for (var k = state.n; k < n; k++) state.times[k] = single ? Math.max(0.1, (now - state.last) / 1000) : null;
+        state.n = n; state.last = now; saveTimes();
+      }
+
+      // фигурки
+      plies.forEach(function (p) {
+        var c = p.c;
+        if (c.querySelector('.mv-fig')) return;
+        var m = /^([KQRBN])(.*)$/.exec(p.san);
+        if (!m || c.childNodes.length !== 1 || c.firstChild.nodeType !== 3) return;
+        c.dataset.san = p.san;
+        c.textContent = '';
+        var s = document.createElement('span'); s.className = 'mv-fig'; s.textContent = FIG[m[1]];
+        c.appendChild(s); c.appendChild(document.createTextNode(m[2]));
+      });
+
+      // колонка времени
+      var max = 1;
+      state.times.forEach(function (t) { if (typeof t === 'number' && t > max) max = t; });
+      rows.forEach(function (tr) {
+        var mine = plies.filter(function (p) { return p.tr === tr; });
+        var td = tr.querySelector('.mv-times');
+        if (!mine.length) { if (td) td.remove(); return; }
+        if (!td) { td = document.createElement('td'); td.className = 'mv-times'; tr.appendChild(td); }
+        td.innerHTML = '';
+        mine.forEach(function (p) {
+          var t = state.times[p.i], d = document.createElement('div');
+          d.className = 'mv-t ' + (p.i % 2 === 0 ? 'w' : 'b');
+          if (typeof t === 'number') {
+            var bar = document.createElement('i'); bar.style.width = (3 + 11 * Math.min(1, t / max)) + 'px';
+            d.appendChild(bar); d.appendChild(document.createTextNode(fmt(t)));
+          }
+          td.appendChild(d);
+        });
+      });
+
+      // название дебюта
+      var nameEl = document.getElementById('gp-opening-name');
+      if (nameEl) {
+        if (!n) nameEl.textContent = EN ? 'Starting position' : 'Начальная позиция';
+        else {
+          var o = openingFor(plies.map(function (p) { return p.san.replace(/[+#!?]/g, ''); }));
+          if (o) nameEl.textContent = EN ? o.en : o.ru;
+          else if (n <= 2) nameEl.textContent = '';
+        }
+      }
+    } finally {
+      obs.observe(tbody, { childList: true, subtree: true, characterData: true });
+    }
+  }
+
+  decorate();
+})();
 </script>
 </body>
 </html>

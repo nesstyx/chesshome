@@ -328,9 +328,14 @@ function connectSocket() {
     if (data && typeof chessBoard !== 'undefined' && chessBoard.gameId === data.gameId
         && typeof chessBoard.startGame === 'function' && Array.isArray(data.moves)) {
       try {
+        // Раньше сюда не передавались color/opponent/timeControl — startGame считал
+        // игрока чёрным, соперника «undefined» и сбрасывал инкремент. Берём их из данных партии.
+        const base = (typeof _currentGameData !== 'undefined' && _currentGameData
+                      && _currentGameData.gameId === data.gameId) ? _currentGameData : {};
         chessBoard.startGame({
+          color: base.color, opponent: base.opponent, timeControl: base.timeControl,
+          tournamentId: base.tournamentId, tournamentName: base.tournamentName,
           gameId: data.gameId,
-          timeControl: null,
           whiteTime: data.whiteTime, blackTime: data.blackTime,
           moves: data.moves,
           firstMoveDeadline: data.firstMoveDeadline,

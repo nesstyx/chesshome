@@ -29,6 +29,7 @@ const chessBoard = (() => {
   let gameOpponent = '';
   let _tournamentId = null;
   let _tournamentName = null;
+  let gameTimeControl = null; // контроль времени текущей онлайн-партии (нужен при повторном startGame)
   let gameMode = 'local'; // 'local' | 'online' | 'analysis'
   let isFlipped = false;
 
@@ -1187,6 +1188,7 @@ const chessBoard = (() => {
   }
 
   function onGameEnded(data) {
+    _clearGameMeta();
     stopClock();
     clearPremove();
     const myColorFull = playerColor === 'w' ? 'white' : 'black';
@@ -1261,7 +1263,44 @@ const chessBoard = (() => {
     checkGameStatus();
   }
 
+  // Цвет и ник соперника: при перезаходе (rejoin) сервер может прислать данные в другом виде,
+  // чем при новой партии. Раньше любое значение, кроме 'white', превращалось в чёрных.
+  function _normColor(v) {
+    if (v == null) return null;
+    v = String(v).toLowerCase();
+    return (v === 'white' || v === 'w') ? 'w' : (v === 'black' || v === 'b') ? 'b' : null;
+  }
+  function _nick(x) { return x == null ? '' : String(x.username || x.name || x); }
+  // Память о партии в браузере: если сервер при возврате в игру не присылает color/opponent/timeControl,
+  // берём их из того, что клиент получил при старте этой же партии.
+  const META_KEY = 'ch_game_meta';
+  function _loadGameMeta(id) {
+    try {
+      const m = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+      return (m && id && m.gameId === id) ? m : null;
+    } catch (e) { return null; }
+  }
+  function _saveGameMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) {} }
+  function _clearGameMeta() { try { localStorage.removeItem(META_KEY); } catch (e) {} }
+
+  function resolveSide(data) {
+    const wRaw = data.white || data.whiteName || data.whitePlayer || data.whiteUsername;
+    const bRaw = data.black || data.blackName || data.blackPlayer || data.blackUsername;
+    let color = _normColor(data.color) || _normColor(data.playerColor) || _normColor(data.myColor);
+    const me = (_nick(currentUser && currentUser.username)).toLowerCase();
+    if (!color && me) {
+      if (_nick(wRaw).toLowerCase() === me) color = 'w';
+      else if (_nick(bRaw).toLowerCase() === me) color = 'b';
+    }
+    let opponent = data.opponent || data.opponentName || data.opponentUsername;
+    if (!opponent && color) opponent = _nick(color === 'w' ? bRaw : wRaw);
+    return { color, opponent: opponent || '' };
+  }
+
   function startGame(data) {
+    // Повторный вызов для ТОЙ ЖЕ партии (ресинк после rejoin_ack): сервер шлёт только
+    // позицию и часы, без color/opponent/timeControl/турнира. Эти поля берём из прошлого вызова.
+    const isResync = gameMode === 'online' && !!gameId && gameId === data.gameId;
     state = ChessEngine.parseFEN(ChessEngine.START_FEN);
     historyStates = [ChessEngine.deepClone(state)];
     viewingMove = -1;
@@ -1271,11 +1310,24 @@ const chessBoard = (() => {
     clearPremove();
     gameMode = 'online';
     gameId = data.gameId;
-    playerColor = data.color === 'white' ? 'w' : 'b';
-    gameOpponent = data.opponent;
+    const side = resolveSide(data);
+    const meta = (!isResync && (!side.color || !side.opponent || !data.timeControl)) ? _loadGameMeta(data.gameId) : null;
+    if (meta) {
+      if (!side.color) side.color = meta.color;
+      if (!side.opponent) side.opponent = meta.opponent;
+    }
+    if (!isResync && (!side.color || !side.opponent)) console.error('[startGame] не удалось определить цвет/соперника, данные от сервера:', data);
+    playerColor = side.color || playerColor;
+    gameOpponent = side.opponent || (isResync ? gameOpponent : '') || '?';
+    const tc = data.timeControl || (isResync ? gameTimeControl : null) || (meta && meta.timeControl) || null;
+    gameTimeControl = tc;
     isFlipped = playerColor === 'b';
-    _tournamentId   = data.tournamentId   || null;
-    _tournamentName = data.tournamentName || null;
+    _tournamentId   = data.tournamentId   || (isResync ? _tournamentId   : null) || (meta && meta.tournamentId)   || null;
+    _tournamentName = data.tournamentName || (isResync ? _tournamentName : null) || (meta && meta.tournamentName) || null;
+    if (side.color) {
+      _saveGameMeta({ gameId: data.gameId, color: playerColor, opponent: gameOpponent === '?' ? '' : gameOpponent,
+                      timeControl: tc, tournamentId: _tournamentId, tournamentName: _tournamentName });
+    }
 
     document.getElementById('player-bottom-name').textContent =
       currentUser.username + (playerColor === 'w' ? ' ♙' : ' ♟');
@@ -1299,7 +1351,7 @@ const chessBoard = (() => {
       }
       viewingMove = -1;
 
-      const [min, inc] = parseTC(data.timeControl || '10+0');
+      const [min, inc] = parseTC(tc || '10+0');
       const totalSec = min * 60;
       if (data.whiteTime !== undefined && data.blackTime !== undefined) {
         whiteTime = data.whiteTime;
@@ -1320,10 +1372,10 @@ const chessBoard = (() => {
       clockRunning = true;
       clockInterval = setInterval(clockTick_interval, 100);
     } else {
-      const [min] = parseTC(data.timeControl || '10+0');
+      const [min] = parseTC(tc || '10+0');
       const startW = data.whiteTime !== undefined ? data.whiteTime : min * 60;
       const startB = data.blackTime !== undefined ? data.blackTime : min * 60;
-      startClock(startW, startB, data.timeControl);
+      startClock(startW, startB, tc);
     }
 
     render();

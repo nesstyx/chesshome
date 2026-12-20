@@ -5,6 +5,13 @@
 
 let _rejoinData = null;
 
+// Текст цвета для баннера/тоста. Неизвестный цвет больше не превращается в «чёрные».
+function _rejoinColorText(color, whiteTxt, blackTxt) {
+  if (color === 'white' || color === 'w') return whiteTxt;
+  if (color === 'black' || color === 'b') return blackTxt;
+  return '';
+}
+
 function showRejoinBanner(data) {
   data._rejoinReceivedAt = Date.now(); // фиксируем момент получения данных
   _rejoinData = data;
@@ -12,8 +19,8 @@ function showRejoinBanner(data) {
   const info   = document.getElementById('rejoin-info');
   if (!banner) return;
   const moves = data.moves ? data.moves.length : 0;
-  const colorRu = data.color === 'white' ? 'Белые ♙' : 'Чёрные ♟';
-  if (info) info.textContent = `Соперник: ${data.opponent} · ${colorRu} · ${moves} ход${moves === 1 ? '' : moves < 5 ? 'а' : 'ов'} сыграно`;
+  const colorRu = _rejoinColorText(data.color, 'Белые ♙', 'Чёрные ♟');
+  if (info) info.textContent = `Соперник: ${data.opponent || '?'} · ${colorRu ? colorRu + ' · ' : ''}${moves} ход${moves === 1 ? '' : moves < 5 ? 'а' : 'ов'} сыграно`;
   banner.style.display = 'flex';
   // Автоскрыть через 30 секунд
   clearTimeout(banner._timer);
@@ -42,7 +49,8 @@ function doRejoin() {
     else             data.blackTime = Math.max(0, data.blackTime - elapsed);
   }
 
-  toast(`Игра восстановлена! Вы ${data.color === 'white' ? 'белые ♙' : 'чёрные ♟'}`, 'success');
+  const _myCol = _rejoinColorText(data.color, 'белые ♙', 'чёрные ♟');
+  toast(_myCol ? `Игра восстановлена! Вы ${_myCol}` : 'Игра восстановлена!', 'success');
 
   // 1. Переключаем страницу синхронно
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
