@@ -893,7 +893,9 @@
   function botInfo() { return C.BOTS[G ? G.botId : settings.bot]; }
   function colorOfBot() { return G ? G.human ^ 1 : previewColor ^ 1; }
   function humanColor() { return G ? G.human : previewColor; }
-  function bottomColor() { return flipped ? (G ? G.human ^ 1 : previewColor ^ 1) : (G ? G.human : previewColor); }
+  // flipped === true → доска повёрнута к чёрным (чёрные снизу), иначе белые снизу.
+  // Должно совпадать с board.js: isFlipped = (playerColor === 'b').
+  function bottomColor() { return flipped ? BLACK : WHITE; }
 
   function render() {
     viewPos.setFEN(curFen());
