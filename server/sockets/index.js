@@ -23,6 +23,7 @@ const registerChallenges  = require('./challenges');
 const registerGames       = require('./games');
 const registerClubs       = require('./clubs');
 const registerChat        = require('./chat');
+const registerTv          = require('../tv').register;
 const registerDisconnect  = require('./disconnect');
 
 io.on('connection', (socket) => {
@@ -70,5 +71,6 @@ io.on('connection', (socket) => {
   registerGames(socket);
   registerClubs(socket);
   registerChat(socket, socketIP);
+  registerTv(socket, socketIP);
   registerDisconnect(socket);
 });

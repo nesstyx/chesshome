@@ -226,6 +226,8 @@ async function endGameAuthoritative(gameId, game, result, reason) {
   // rematch: true — клиент показывает кнопку «Реванш» (см. rematchPool выше)
   const payload = { gameId, result, reason, white: game.white, black: game.black, rematch: canRematch, recorded: hasFullMove(game) };
   [core.findSocketByUsername(game.white), core.findSocketByUsername(game.black)].forEach(s => s?.emit('game_ended', payload));
+  // ChessHome TV: сообщаем зрителям результат и обновляем топ-3
+  try { require('../tv').onGameEnd(game, payload); } catch (e) { console.error('[tv] onGameEnd:', e.message); }
 }
 
 

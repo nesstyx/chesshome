@@ -23,7 +23,6 @@ const {
 
 const moderation = require('../moderation');
 
-module.exports = function registerChat(socket, socketIP) {
 // Фильтр глобального чата
 // Та же логика, что уже используется на клиенте (app.js:containsBadWords).
 const MAT_WORDS_CHAT = [
@@ -75,6 +74,8 @@ function chatMessageHasBadWords(text) {
   });
 }
 
+
+module.exports = function registerChat(socket, socketIP) {
   socket.on('global_chat', async ({ message }) => {
     if (!socket.username) return;
     const text = (typeof message === 'string' ? message : '').trim().slice(0, 300); if (!text) return;
@@ -179,3 +180,7 @@ function chatMessageHasBadWords(text) {
     try { await saveChatMsg(msg); } catch (e) { console.error('[Chat save]', e.message); }
   });
 }
+
+// Фильтр используется также чатом зрителей ChessHome TV (server/tv.js)
+module.exports.chatMessageHasBadWords = chatMessageHasBadWords;
+module.exports.URL_TRIGGERS_RE = URL_TRIGGERS_RE;

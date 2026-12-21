@@ -174,6 +174,8 @@ module.exports = function registerGames(socket) {
     const timePayload = { move, gameId, whiteTime: game.whiteTime, blackTime: game.blackTime, serverAt: now, firstMoveDeadline: game.firstMoveDeadline };
     socket.emit('move_confirmed', timePayload);
     if (other) other.emit('opponent_move', timePayload);
+    // ChessHome TV: ход уходит зрителям, если партия сейчас в топ-3
+    try { require('../tv').onMove(game); } catch (e) { console.error('[tv] onMove:', e.message); }
     // Серверная проверка мата/пата сразу после хода: при обрыве связи у
     // клиента в момент мата партия иначе висит до падения флага.
     if (game._board) {

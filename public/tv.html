@@ -1,125 +1,289 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChessHome TV — лучшие партии прямо сейчас</title>
+<meta name="description" content="ChessHome TV: три самые высокорейтинговые партии, которые идут прямо сейчас. Смотрите в реальном времени и общайтесь в чате зрителей.">
+<link rel="stylesheet" href="/css/main.css">
+<link rel="icon" type="image/png" href="/img/logo/favicon.png">
 <script src="/js/utils.js"></script>
-<script src="/js/api.js"></script>
-<script src="/js/toast.js"></script>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Chess Home TV — Live Партии</title>
-  <meta name="description" content="Chess Home TV — смотри все активные шахматные партии в реальном времени">
-  <link rel="stylesheet" href="/css/main.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📺</text></svg>">
+<script src="/js/i18n.js"></script>
+<!-- Yandex.Metrika counter -->
+<script type="text/javascript">
+    (function(m,e,t,r,i,k,a){
+        m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+        m[i].l=1*new Date();
+        for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+        k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+    })(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=112544904', 'ym');
+
+    ym(112544904, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+</script>
+<noscript><div><img src="https://mc.yandex.ru/watch/112544904" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+<!-- /Yandex.Metrika counter -->
+
+<style>
+  /* Все стили страницы лежат под префиксом .tvp — с остальным сайтом не пересекаются. */
+  .tvp {
+    --tvp-bg: var(--bg-primary, #0e0f13);
+    --tvp-card: var(--bg-card, #1e2028);
+    --tvp-card2: var(--bg-secondary, #161820);
+    --tvp-border: var(--border, #2e3040);
+    --tvp-accent: var(--accent, #c9a84c);
+    --tvp-text: var(--text-primary, #e8e9f0);
+    --tvp-muted: var(--text-secondary, #8a8ea8);
+    --tvp-green: var(--green, #4caf72);
+    --tvp-red: var(--red, #e05555);
+    box-sizing: border-box;
+    min-height: 100vh;
+    padding: 72px 16px 40px;
+    color: var(--tvp-text);
+    background: var(--tvp-bg);
+    font-family: var(--font-body, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif);
+  }
+  .tvp *, .tvp *::before, .tvp *::after { box-sizing: border-box; }
+  .tvp [hidden] { display: none !important; }
+  .tvp a { color: inherit; text-decoration: none; }
+  .tvp a:hover { text-decoration: underline; }
+  .tvp-wrap { max-width: 1180px; margin: 0 auto; }
+
+  /* ── Заголовок ───────────────────────────────────── */
+  .tvp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .tvp-title { margin: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-family: var(--font-display, 'Playfair Display', serif); font-size: 28px; font-weight: 800; }
+  .tvp-title .gold { color: var(--tvp-accent); }
+  .tvp-live {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 20px;
+    font: 800 12px/1.4 var(--font-body, sans-serif); letter-spacing: .06em;
+    color: var(--tvp-accent); background: rgba(201,168,76,.12); border: 1px solid var(--tvp-accent);
+  }
+  .tvp-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--tvp-accent); animation: tvpPulse 1.5s infinite; }
+  .tvp-live.off { color: var(--tvp-muted); border-color: var(--tvp-border); background: transparent; }
+  .tvp-live.off i { background: var(--tvp-muted); animation: none; }
+  @keyframes tvpPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+  .tvp-total {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 12px;
+    background: var(--tvp-card); border: 1px solid var(--tvp-border); color: var(--tvp-muted); font-size: 14px;
+  }
+  .tvp-total b { color: var(--tvp-text); font-size: 16px; }
+
+  /* ── Состояния: загрузка / пусто / ошибка ───────── */
+  .tvp-state {
+    max-width: 560px; margin: 70px auto; text-align: center; padding: 36px 24px; border-radius: 18px;
+    background: var(--tvp-card); border: 1px solid var(--tvp-border); box-shadow: 0 8px 30px rgba(0,0,0,.35);
+  }
+  .tvp-state .ic { font-size: 44px; margin-bottom: 10px; }
+  .tvp-state h2 { margin: 0 0 8px; font-size: 20px; }
+  .tvp-state p { margin: 0; color: var(--tvp-muted); font-size: 14px; line-height: 1.5; }
+  .tvp-spin { width: 28px; height: 28px; margin: 0 auto 14px; border-radius: 50%; border: 3px solid var(--tvp-accent); border-top-color: transparent; animation: tvpSpin .8s linear infinite; }
+  @keyframes tvpSpin { to { transform: rotate(360deg); } }
+
+  /* ── Раскладка ───────────────────────────────────── */
+  .tvp-layout { display: grid; grid-template-columns: minmax(0, 680px) minmax(320px, 420px); gap: 24px; justify-content: center; align-items: start; }
+  .tvp-boardcol { width: min(100%, calc(100vh - 300px)); min-width: 300px; margin: 0 auto; }
+  @media (max-width: 980px) {
+    .tvp { padding-top: 68px; padding-bottom: 96px; }
+    .tvp-layout { grid-template-columns: minmax(0, 1fr); }
+    .tvp-boardcol { width: min(100%, 600px); }
+    .tvp-side { width: min(100%, 600px); margin: 0 auto; }
+  }
+
+  /* ── Полоски игроков и часы ──────────────────────── */
+  .tvp-strip { height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 2px; min-width: 0; }
+  .tvp-strip .dot, .tvp-card-row .dot { flex: none; width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,.35); }
+  .tvp .dot.w { background: #f2f2f2; } .tvp .dot.b { background: #15161b; border-color: rgba(255,255,255,.5); }
+  .tvp-strip .nm { font-weight: 800; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tvp-strip .rt { color: var(--tvp-muted); font-size: 14px; flex: none; }
+  .tvp-clock {
+    margin-left: auto; flex: none; min-width: 92px; text-align: center; padding: 5px 10px; border-radius: 8px;
+    font: 700 21px/1.2 ui-monospace, 'SF Mono', Consolas, monospace;
+    background: var(--tvp-card2); border: 1px solid var(--tvp-border); color: var(--tvp-muted);
+  }
+  .tvp-clock.active { color: #fff; background: #2b3a2e; border-color: var(--tvp-green); }
+  .tvp-clock.low { color: #fff; background: #5a2420; border-color: var(--tvp-red); }
+
+  /* ── Доска ───────────────────────────────────────── */
+  .tvp-board-wrap { position: relative; }
+  .tvp-board {
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    aspect-ratio: 1 / 1; width: 100%; overflow: hidden; border-radius: 6px;
+    border: 3px solid var(--tvp-accent); box-shadow: 0 10px 34px rgba(0,0,0,.45); background: var(--board-dark, #b58863);
+  }
+  .tvp-sq { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
+  .tvp-sq.l { background: var(--board-light, #f0d9b5); } .tvp-sq.d { background: var(--board-dark, #b58863); }
+  .tvp-sq.lm::before { content: ''; position: absolute; inset: 0; background: rgba(201,168,76,.5); }
+  .tvp-sq img { position: relative; width: 90%; height: 90%; object-fit: contain; pointer-events: none; user-select: none; }
+  .tvp-co { position: absolute; font: 800 11px/1 var(--font-body, sans-serif); pointer-events: none; user-select: none; opacity: .9; z-index: 2; }
+  .tvp-co.r { left: 3px; top: 2px; } .tvp-co.f { right: 3px; bottom: 2px; }
+  .tvp-sq.l .tvp-co { color: var(--board-dark, #b58863); } .tvp-sq.d .tvp-co { color: var(--board-light, #f0d9b5); }
+  .tvp-result {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background: rgba(10,11,15,.72); border-radius: 6px; text-align: center; padding: 16px; pointer-events: none; animation: tvpFade .35s ease;
+  }
+  .tvp-result .r { font: 800 clamp(34px, 8vw, 56px)/1 var(--font-display, serif); color: var(--tvp-accent); }
+  .tvp-result .s { font-size: clamp(14px, 2.4vw, 18px); font-weight: 700; }
+  @keyframes tvpFade { from { opacity: 0; } to { opacity: 1; } }
+
+  /* ── Информация под доской ───────────────────────── */
+  .tvp-meta { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: var(--tvp-muted); }
+  .tvp-meta .chip { padding: 3px 10px; border-radius: 20px; background: var(--tvp-card); border: 1px solid var(--tvp-border); white-space: nowrap; }
+  .tvp-meta .chip.gold { color: var(--tvp-accent); border-color: rgba(201,168,76,.5); }
+  .tvp-btn {
+    cursor: pointer; margin-left: auto; padding: 6px 12px; border-radius: 10px; font: 700 13px/1 inherit; color: var(--tvp-text);
+    background: var(--tvp-card2); border: 1px solid var(--tvp-border);
+  }
+  .tvp-btn:hover { border-color: rgba(201,168,76,.55); }
+  .tvp-moves {
+    margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: var(--tvp-card); border: 1px solid var(--tvp-border);
+    white-space: nowrap; overflow-x: auto; font-size: 14px; min-height: 40px; scrollbar-width: thin;
+  }
+  .tvp-moves .n { color: var(--tvp-muted); margin: 0 4px 0 10px; font-size: 12.5px; }
+  .tvp-moves .n:first-child { margin-left: 0; }
+  .tvp-moves .m { font-weight: 700; padding: 2px 5px; border-radius: 6px; }
+  .tvp-moves .m.cur { background: var(--tvp-accent); color: #1a1405; }
+  .tvp-moves .none { color: var(--tvp-muted); }
+
+  /* ── Правая колонка: карточки партий ─────────────── */
+  .tvp-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .tvp-cards { display: flex; flex-direction: column; gap: 10px; }
+  .tvp-card {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px; cursor: pointer; border-radius: 14px;
+    background: var(--tvp-card); border: 1px solid var(--tvp-border); transition: border-color .15s, background .15s, transform .15s;
+  }
+  .tvp-card:hover { border-color: rgba(201,168,76,.5); transform: translateY(-1px); }
+  .tvp-card:focus-visible { outline: 2px solid var(--tvp-accent); outline-offset: 2px; }
+  .tvp-card.sel { border-color: var(--tvp-accent); background: rgba(201,168,76,.08); box-shadow: 0 0 0 1px var(--tvp-accent) inset; }
+  .tvp-card .tvp-board { border-width: 2px; border-radius: 4px; box-shadow: none; }
+  .tvp-card .tvp-sq img { width: 92%; height: 92%; }
+  .tvp-card-info { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; gap: 6px; }
+  .tvp-card-row { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 14px; }
+  .tvp-card-row .nm { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tvp-card-row .rt { color: var(--tvp-muted); font-size: 12.5px; flex: none; }
+  .tvp-card-row .ck {
+    margin-left: auto; flex: none; min-width: 58px; text-align: center; padding: 2px 6px; border-radius: 6px; font: 700 13px/1.3 ui-monospace, Consolas, monospace;
+    background: var(--tvp-card2); border: 1px solid var(--tvp-border); color: var(--tvp-muted);
+  }
+  .tvp-card-row .ck.active { color: #fff; background: #2b3a2e; border-color: var(--tvp-green); }
+  .tvp-card-row .ck.low { color: #fff; background: #5a2420; border-color: var(--tvp-red); }
+  .tvp-card-foot { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--tvp-muted); flex-wrap: wrap; }
+  .tvp-card-foot .air { margin-left: auto; font-weight: 800; color: var(--tvp-accent); display: none; }
+  .tvp-card.sel .air { display: inline; }
+  .tvp-card-foot .res { font-weight: 800; color: var(--tvp-accent); }
+
+  /* ── Чат зрителей ────────────────────────────────── */
+  .tvp-chat { display: flex; flex-direction: column; height: 400px; border-radius: 16px; overflow: hidden; background: var(--tvp-card); border: 1px solid var(--tvp-border); box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+  .tvp-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--tvp-border); font-weight: 800; font-size: 14px; }
+  .tvp-chat-head .sub { color: var(--tvp-muted); font-weight: 600; font-size: 12px; }
+  .tvp-chat-list { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; line-height: 1.4; scrollbar-width: thin; }
+  .tvp-chat-list .hint { margin: auto; text-align: center; color: var(--tvp-muted); font-size: 13px; line-height: 1.5; padding: 0 12px; }
+  .tvp-msg { word-break: break-word; }
+  .tvp-msg .u { font-weight: 800; color: var(--tvp-accent); margin-right: 4px; }
+  .tvp-msg.me .u { color: var(--tvp-green); }
+  .tvp-msg.admin .u { color: var(--tvp-red); }
+  .tvp-msg .vip { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .tvp-chat-note { min-height: 0; padding: 0 14px; font-size: 12.5px; color: #ffb4ae; }
+  .tvp-chat-note:not(:empty) { padding: 6px 14px; }
+  .tvp-chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--tvp-border); background: var(--tvp-card2); }
+  .tvp-chat-form input {
+    flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; font: inherit; font-size: 14px; color: var(--tvp-text);
+    background: var(--tvp-card); border: 1px solid var(--tvp-border); outline: none;
+  }
+  .tvp-chat-form input:focus { border-color: var(--tvp-accent); }
+  .tvp-chat-form input:disabled { opacity: .6; cursor: not-allowed; }
+  .tvp-chat-form button {
+    cursor: pointer; padding: 0 16px; border: none; border-radius: 10px; font: 800 14px/1 inherit; color: #1a1405; background: var(--tvp-accent);
+  }
+  .tvp-chat-form button:disabled { opacity: .5; cursor: not-allowed; }
+</style>
 </head>
 <body>
 
-<!-- ── HEADER ─────────────────────────────────────────────────── -->
-<header id="header">
-  <a href="/" class="logo">
-    <span class="logo-icon">♚</span>
-    Chess Home
-  </a>
+<main class="tvp">
+  <div class="tvp-wrap">
 
-  <nav>
-    <ul class="nav-links">
-      <li><a href="/lobby">🏆 Играть</a></li>
-      <li><a href="/tv" class="active">📺 TV</a></li>
-      <li><a href="/analysis">🔍 Анализ</a></li>
-      <li><a href="/editor">✏️ Редактор</a></li>
-    </ul>
-  </nav>
+    <div class="tvp-head">
+      <h1 class="tvp-title">📺 Chess<span class="gold">Home</span> TV
+        <span class="tvp-live" id="tv-live"><i></i><span id="tv-live-label">LIVE</span></span>
+      </h1>
+      <div class="tvp-total" title="Сколько людей сейчас на странице TV">👁 <b id="tv-total">0</b> <span id="tv-total-label">зрителей</span></div>
+    </div>
 
-  <div class="header-right" id="header-right"></div>
+    <!-- Загрузка -->
+    <div class="tvp-state" id="tv-loading">
+      <div class="tvp-spin"></div>
+      <h2>Подключаемся к эфиру…</h2>
+      <p>Ищем самые сильные партии, которые идут прямо сейчас.</p>
+    </div>
 
-  <div class="online-badge" style="margin-left:8px">
-    <div class="online-dot"></div>
-    <span id="online-count">0</span> онлайн
-  </div>
-</header>
+    <!-- Нет партий -->
+    <div class="tvp-state" id="tv-empty" hidden>
+      <div class="ic">📺</div>
+      <h2>Сейчас в эфире тишина</h2>
+      <p>В эфир попадают три самые высокорейтинговые партии из тех, что идут прямо сейчас. Как только такая партия начнётся, она появится здесь сама — страницу обновлять не нужно.</p>
+    </div>
 
-<!-- ── СТРАНИЦА TV ─────────────────────────────────────────────── -->
-<div id="app">
-  <div class="page active" id="page-tv">
-    <div class="tv-section">
+    <!-- Ошибка -->
+    <div class="tvp-state" id="tv-error" hidden>
+      <div class="ic">⚠️</div>
+      <h2>Не удалось подключиться</h2>
+      <p id="tv-error-text">Проверьте соединение и обновите страницу.</p>
+    </div>
 
-      <!-- Заголовок -->
-      <div class="tv-header">
-        <div class="tv-title">
-          📺 Chess<span>Home</span> TV
-          <div class="tv-live-badge">
-            <div class="tv-live-dot"></div>
-            LIVE
-          </div>
+    <!-- Эфир -->
+    <div class="tvp-layout" id="tv-layout" hidden>
+
+      <section class="tvp-boardcol">
+        <div class="tvp-strip" id="tv-strip-top">
+          <span class="dot"></span><a class="nm" target="_blank" rel="noopener"></a><span class="rt"></span>
+          <span class="tvp-clock">--:--</span>
         </div>
-        <div class="tv-controls">
-          <span style="font-size:13px;color:var(--text-muted)">
-            Активных: <strong id="tv-active-count" style="color:var(--accent)">—</strong>
-          </span>
-          <button class="btn btn-ghost btn-sm" onclick="ChessTV.refresh()">↻ Обновить</button>
-          <button class="btn btn-ghost btn-sm" id="tv-pause-btn" onclick="toggleTVPause()">⏸ Пауза</button>
-        </div>
-      </div>
 
-      <!-- Список партий -->
-      <div id="tv-game-list"></div>
+        <div class="tvp-board-wrap">
+          <div id="tv-main-board"></div>
+          <div class="tvp-result" id="tv-result" hidden><div class="r"></div><div class="s"></div></div>
+        </div>
+
+        <div class="tvp-strip" id="tv-strip-bot">
+          <span class="dot"></span><a class="nm" target="_blank" rel="noopener"></a><span class="rt"></span>
+          <span class="tvp-clock">--:--</span>
+        </div>
+
+        <div class="tvp-meta">
+          <span class="chip" id="tv-meta-tc"></span>
+          <span class="chip" id="tv-meta-kind"></span>
+          <span class="chip gold" id="tv-meta-tour" hidden></span>
+          <span class="chip" id="tv-meta-viewers">👁 0</span>
+          <button class="tvp-btn" id="tv-flip" type="button" title="Перевернуть доску">🔄 Перевернуть</button>
+        </div>
+
+        <div class="tvp-moves" id="tv-moves"></div>
+      </section>
+
+      <aside class="tvp-side">
+        <div class="tvp-cards" id="tv-cards"></div>
+
+        <section class="tvp-chat">
+          <div class="tvp-chat-head"><span>💬 Чат зрителей</span><span class="sub" id="tv-chat-sub"></span></div>
+          <div class="tvp-chat-list" id="tv-chat-list"></div>
+          <div class="tvp-chat-note" id="tv-chat-note"></div>
+          <form class="tvp-chat-form" id="tv-chat-form" autocomplete="off">
+            <input id="tv-chat-input" type="text" maxlength="200" placeholder="Написать сообщение…" disabled>
+            <button id="tv-chat-send" type="submit" disabled>➤</button>
+          </form>
+        </section>
+      </aside>
 
     </div>
   </div>
-</div>
+</main>
 
-<!-- Toast container -->
-<div id="toast-container"></div>
-
-<!-- ── SCRIPTS ────────────────────────────────────────────────── -->
+<script src="/js/header/core.js"></script>
+<script src="/js/header/styles.js"></script>
+<script src="/js/header/render.js"></script>
+<script src="/js/header/right.js"></script>
+<script src="/js/header/api.js"></script>
 <script src="/js/pieces.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script src="/js/vendor/chess.js"></script>
-<script src="/js/chess-engine.js"></script>
-<script src="/js/app/core.js"></script>
-<script src="/js/app/profile.js"></script>
-<script src="/js/app/game.js"></script>
-<script src="/js/app/chat.js"></script>
-<script src="/js/app/settings.js"></script>
-<script src="/js/app/analysis.js"></script>
-<script src="/js/app/report.js"></script>
-<script src="/js/app/admin.js"></script>
-<script src="/js/app/rejoin.js"></script>
-<script src="/js/app/online.js"></script>
-<script src="/js/app/puzzles.js"></script>
-<script src="/js/app/dm.js"></script>
-<script src="/js/app/boot.js"></script>
 <script src="/js/tv.js"></script>
-
-<script>
-// ── Инициализация TV страницы ──────────────────────────────────
-let tvPaused = false;
-
-function toggleTVPause() {
-  tvPaused = !tvPaused;
-  const btn = document.getElementById('tv-pause-btn');
-  if (tvPaused) {
-    ChessTV.pause();
-    if (btn) btn.textContent = '▶ Продолжить';
-  } else {
-    ChessTV.resume();
-    if (btn) btn.textContent = '⏸ Пауза';
-  }
-}
-
-// Запускаем TV как только приложение инициализировалось
-document.addEventListener('DOMContentLoaded', () => {
-  // Ждём пока app.js выполнит tryAutoLogin и connectSocket
-  const tryInit = () => {
-    if (typeof ChessTV !== 'undefined' && typeof ChessEngine !== 'undefined' && typeof PIECE_IMGS !== 'undefined') {
-      // socket может быть ещё null если пользователь не залогинен — это ок
-      ChessTV.init(typeof socket !== 'undefined' ? socket : null);
-    } else {
-      setTimeout(tryInit, 100);
-    }
-  };
-  setTimeout(tryInit, 300);
-});
-</script>
-
 </body>
 </html>

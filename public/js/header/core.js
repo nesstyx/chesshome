@@ -77,6 +77,7 @@
         { id: 'blog',  i18nLabel: 'header.nav_blog',   icon: '📰', href: '/blog', spa: false },
         { id: 'news',  i18nLabel: 'header.nav_news', icon: '📢', href: '/news', spa: false },
         { id: 'forum', i18nLabel: 'header.nav_forum',  icon: '💬', href: '/forum', spa: false },
+        { id: 'tv',    i18nLabel: 'header.nav_tv',     icon: '📺', href: '/tv', spa: false },
       ]
     },
     {
