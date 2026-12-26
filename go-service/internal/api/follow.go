@@ -97,18 +97,48 @@ func (s *API) handleFollowCounts(w http.ResponseWriter, r *http.Request) {
 	if target != nil {
 		canonical = target.Username
 	}
-	var followers, following int
-	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE following = $1`, canonical).Scan(&followers); err != nil {
-		logErr("[FollowCounts]", err)
-		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
-		return
+	// Считаем только существующих пользователей — ровно тех, кто попадёт в список.
+	count := func(column, filterColumn string) (n int, err error) {
+		names, err := followNames(r, column, filterColumn, canonical)
+		if err != nil {
+			return 0, err
+		}
+		err = platform.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE username_low = ANY($1::text[])`, names).Scan(&n)
+		return n, err
 	}
-	if err := platform.QueryRow(ctx, `SELECT COUNT(*) FROM follows WHERE follower = $1`, canonical).Scan(&following); err != nil {
+	followers, err := count("follower", "following")
+	var following int
+	if err == nil {
+		following, err = count("following", "follower")
+	}
+	if err != nil {
 		logErr("[FollowCounts]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
 	platform.WriteJSON(w, http.StatusOK, map[string]any{"followers": followers, "following": following})
+}
+
+// followNames — ники из follows в нижнем регистре (как users.username_low).
+// Используется и счётчиком, и списком, чтобы они не расходились.
+func followNames(r *http.Request, column, filterColumn, canonical string) ([]string, error) {
+	ctx, cancel := dbCtx(r)
+	defer cancel()
+	rows, err := platform.Query(ctx,
+		`SELECT `+column+` FROM follows WHERE `+filterColumn+` = $1 ORDER BY created_at DESC LIMIT 5000`, canonical)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, auth.Lower(name))
+	}
+	return names, rows.Err()
 }
 
 // followers/following — списки с online-флагом (presence-мост).
@@ -123,24 +153,12 @@ func (s *API) followList(w http.ResponseWriter, r *http.Request, column, filterC
 	if target != nil {
 		canonical = target.Username
 	}
-	rows, err := platform.Query(ctx,
-		`SELECT `+column+` FROM follows WHERE `+filterColumn+` = $1 ORDER BY created_at DESC LIMIT 200`, canonical)
+	names, err := followNames(r, column, filterColumn, canonical)
 	if err != nil {
 		logErr("[FollowList]", err)
 		platform.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "Внутренняя ошибка сервера"})
 		return
 	}
-	defer rows.Close()
-	// Один JOIN вместо запроса пользователя в цикле (N+1 на каждый список).
-	names := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			continue
-		}
-		names = append(names, name)
-	}
-	rows.Close()
 	out := []map[string]any{}
 	if len(names) > 0 {
 		urows, err := platform.Query(ctx, `
