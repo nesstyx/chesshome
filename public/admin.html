@@ -99,6 +99,10 @@
 
       <!-- Вкладка: Пользователи -->
       <div id="panel-users" style="display:none">
+        <div class="settings-section">
+          <div class="settings-title">🗑 Удалённые аккаунты</div>
+          <div id="admin-deleted-list" style="max-height:300px;overflow-y:auto"></div>
+        </div>
         <div class="settings-section" style="margin-bottom:16px">
           <input class="form-input" id="admin-search" placeholder="🔍 Поиск по нику..." oninput="adminSearch(this.value)" style="max-width:400px">
           <div id="admin-search-results" style="margin-top:12px"></div>
@@ -748,7 +752,29 @@ async function sendSystemMessage() {
   }
 }
 
+async function loadDeletedUsers() {
+  const el = document.getElementById('admin-deleted-list');
+  try {
+    const rows = await apiGet('/admin/deleted-users');
+    el.textContent = rows.length ? '' : 'Удалённых аккаунтов нет';
+    rows.forEach(u => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+      row.textContent = [
+        u.username || u.username_low,
+        'удалён ' + new Date(Number(u.deleted_at)).toLocaleDateString('ru-RU'),
+        u.rating ? 'рейтинг ' + u.rating : '',
+        u.banned ? 'был забанен' + (u.ban_reason ? ': ' + u.ban_reason : '') : '',
+      ].filter(Boolean).join(' · ');
+      el.appendChild(row);
+    });
+  } catch (e) {
+    el.textContent = 'Ошибка загрузки: ' + e.message;
+  }
+}
+
 async function loadAdminUsers() {
+  loadDeletedUsers();
   const list = document.getElementById('admin-list');
   const count = document.getElementById('admin-count');
   try {
