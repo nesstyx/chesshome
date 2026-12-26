@@ -365,6 +365,33 @@ function mount(app, deps) {
     });
   });
 
+  // Новые аккаунты за 72 часа и их совпадения
+  app.get('/api/admin/new-accounts', authMiddleware, async (req, res) => {
+    await requireAdmin(req, res, async () => {
+      try {
+        const { pairs } = await getAll();
+        const u = await db('SELECT username, username_low, created_at FROM users WHERE created_at > $1 ORDER BY created_at DESC LIMIT 200',
+          [Date.now() - 72 * 3600 * 1000]);
+        const hw = await db("SELECT DISTINCT username_low FROM account_signals WHERE family = 'gpu'");
+        const hasHw = new Set(hw.rows.map(r => r.username_low));
+        const banned = await db('SELECT username_low FROM users WHERE banned = TRUE');
+        const isBanned = new Set(banned.rows.map(r => r.username_low));
+        res.json(u.rows.map(r => ({
+          username: r.username,
+          createdAt: Number(r.created_at),
+          hasHw: hasHw.has(r.username_low),
+          matches: pairs.filter(p => p.a === r.username_low || p.b === r.username_low).slice(0, 3).map(p => {
+            const other = p.a === r.username_low ? p.b : p.a;
+            return { username: other, p: p.p, banned: isBanned.has(other) };
+          }),
+        })));
+      } catch (e) {
+        console.error('[Twins] new-accounts:', e.message);
+        res.status(500).json({ error: 'Ошибка' });
+      }
+    });
+  });
+
   // Пометка пары: different | same | clear
   app.post('/api/admin/twins/label', authMiddleware, async (req, res) => {
     await requireAdmin(req, res, async () => {

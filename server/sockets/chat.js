@@ -76,6 +76,8 @@ function chatMessageHasBadWords(text) {
 
 
 module.exports = function registerChat(socket, socketIP) {
+  const { newbieBlock } = require('../newbie');
+
   socket.on('global_chat', async ({ message }) => {
     if (!socket.username) return;
     const text = (typeof message === 'string' ? message : '').trim().slice(0, 300); if (!text) return;
@@ -115,6 +117,9 @@ module.exports = function registerChat(socket, socketIP) {
       if (_all) _all.disconnect(); else socket.disconnect(true);
       return;
     }
+
+    const wait = newbieBlock(user);
+    if (wait) { socket.emit('error', wait); return; }
 
     // Чат-бан на время (хранится в global.chatBans: username_low -> timestamp окончания)
     if (!global.chatBans) global.chatBans = new Map();

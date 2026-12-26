@@ -108,6 +108,10 @@
           <div id="admin-search-results" style="margin-top:12px"></div>
         </div>
         <div class="settings-section">
+          <div class="settings-title">🆕 Новые аккаунты за 72 часа</div>
+          <div id="admin-new-list" style="max-height:400px;overflow-y:auto"></div>
+        </div>
+        <div class="settings-section">
           <div class="settings-title">Все пользователи <span id="admin-count" style="color:var(--text-muted);font-weight:400;font-size:14px"></span></div>
           <div id="admin-list"><div style="text-align:center;padding:40px"><div class="spinner" style="margin:0 auto"></div></div></div>
         </div>
@@ -773,8 +777,29 @@ async function loadDeletedUsers() {
   }
 }
 
+async function loadNewAccounts() {
+  const el = document.getElementById('admin-new-list');
+  try {
+    const rows = await apiGet('/admin/new-accounts');
+    el.textContent = rows.length ? '' : 'Новых аккаунтов нет';
+    rows.forEach(u => {
+      const top = u.matches[0];
+      let verdict = u.hasHw ? '🟢 совпадений не найдено' : '⚪ мало данных';
+      if (top) verdict = (top.p >= 0.6 ? '🔴 похоже на мультиакк: ' : '🟡 под вопросом: ')
+        + u.matches.map(m => m.username + ' ' + Math.round(m.p * 100) + '%' + (m.banned ? ' (забанен)' : '')).join(', ');
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+      row.textContent = u.username + ' · ' + new Date(u.createdAt).toLocaleString('ru-RU') + ' · ' + verdict;
+      el.appendChild(row);
+    });
+  } catch (e) {
+    el.textContent = 'Ошибка загрузки: ' + e.message;
+  }
+}
+
 async function loadAdminUsers() {
   loadDeletedUsers();
+  loadNewAccounts();
   const list = document.getElementById('admin-list');
   const count = document.getElementById('admin-count');
   try {

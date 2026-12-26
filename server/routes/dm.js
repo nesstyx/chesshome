@@ -95,6 +95,8 @@ app.post('/api/dm/send', authMiddleware, rateLimit(limiterStrict), async (req, r
   if (text.length > 500) return res.status(400).json({ error: 'Максимум 500 символов' });
   const toUser = await getUser(to.toLowerCase());
   if (!toUser) return res.status(404).json({ error: 'Пользователь не найден' });
+  const wait = toUser.role !== 'admin' && require('../newbie').newbieBlock(meUser);
+  if (wait) return res.status(403).json({ error: wait });
   const blocked = await db('SELECT 1 FROM dm_blocks WHERE (blocker ILIKE $1 AND blocked ILIKE $2) OR (blocker ILIKE $2 AND blocked ILIKE $1)', [me, to]);
   if (blocked.rows.length > 0) return res.status(403).json({ error: 'Переписка заблокирована' });
 
