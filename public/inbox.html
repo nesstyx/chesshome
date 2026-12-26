@@ -1309,7 +1309,7 @@ function buildChatUI(partner, data) {
 
 // Делегирование вместо inline-onclick: интерполяция в onclick-атрибут
 // ломалась через &#39; → ' и давала reflected XSS (partner из URL).
-chatArea.addEventListener('click', (e) => {
+document.getElementById('inbox-chat').addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const p = el.dataset.partner || activePartner;
