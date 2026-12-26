@@ -44,6 +44,9 @@ const twins = require('../twins');
 // выпущенные со старым паролем, невалидны (см. authMiddleware и sockets/auth.js).
 const pwdTag = (hash) => crypto.createHash('sha256').update(String(hash || '')).digest('hex').slice(0, 12);
 
+// Дата вступления в силу политики конфиденциальности 1.4
+const KEEP_DELETED_FROM = Date.parse('2027-01-03T00:00:00+03:00');
+
 module.exports = function register(app) {
 
 // AUTH & USER API
@@ -296,7 +299,16 @@ app.post('/api/account/delete', authMiddleware, rateLimit(limiterAuth, 'Слиш
         deleted_at   BIGINT NOT NULL
       )
     `);
-    await db('INSERT INTO deleted_usernames (username_low, deleted_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.username.toLowerCase(), Date.now()]);
+    // До вступления в силу политики 1.4 сохраняем только ник и дату
+    const keep = Date.now() >= KEEP_DELETED_FROM;
+    for (const col of ['username TEXT', 'role TEXT', 'rating INTEGER', 'created_at BIGINT', 'banned BOOLEAN', 'ban_reason TEXT']) {
+      await db(`ALTER TABLE deleted_usernames ADD COLUMN IF NOT EXISTS ${col}`);
+    }
+    await db(`INSERT INTO deleted_usernames (username_low, deleted_at, username, role, rating, created_at, banned, ban_reason)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+      [user.username.toLowerCase(), Date.now(),
+       ...(keep ? [user.username, user.role || 'user', Math.round(user.rating) || null, user.createdAt || null, !!user.banned, user.banReason || null]
+                : [null, null, null, null, null, null])]);
 
     await withTransaction(async (client) => {
       const tableExists = async (name) => {
@@ -333,7 +345,9 @@ app.post('/api/account/delete', authMiddleware, rateLimit(limiterAuth, 'Слиш
 
     // Признаки устройства чистим только после успешного commit — при
     // падении транзакции они раньше удалялись для живого аккаунта.
-    await twins.forgetUser(user.username);
+    // Признаки устройства после удаления живут ещё 180 дней (политика, раздел 6),
+    // чтобы нельзя было обойти бан через удаление аккаунта.
+    if (Date.now() < KEEP_DELETED_FROM) await twins.forgetUser(user.username);
 
     // Чат-история — вне транзакции (функции core, у них свои запросы)
     await removeUserChatMessages(user.username).catch(() => {});

@@ -394,7 +394,9 @@ function mount(app, deps) {
 
   // Ежедневная очистка старых сигналов.
   const t = setInterval(async () => {
-    try { await ensureTables(); await db('DELETE FROM account_signals WHERE last_seen < $1', [Date.now() - RETENTION_MS]); }
+    try { await ensureTables(); await db('DELETE FROM account_signals WHERE last_seen < $1', [Date.now() - RETENTION_MS]);
+          await db(`UPDATE deleted_usernames SET username=NULL, role=NULL, rating=NULL, created_at=NULL, banned=NULL, ban_reason=NULL
+                     WHERE deleted_at < $1`, [Date.now() - RETENTION_MS]).catch(() => {}); }
     catch (e) { console.error('[Twins] cleanup:', e.message); }
   }, 24 * 3600 * 1000);
   if (t.unref) t.unref();

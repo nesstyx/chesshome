@@ -3,7 +3,30 @@
 // Код не изменён. Файл — классический скрипт в глобальной области,
 // подключается после /js/app/core.js в исходном порядке следования.
 
+async function adminLoadDeleted() {
+  const el = document.getElementById('admin-deleted-list');
+  if (!el) return;
+  try {
+    const rows = await apiGet('/admin/deleted-users');
+    el.textContent = rows.length ? '' : 'Удалённых аккаунтов нет';
+    rows.forEach(u => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+      row.textContent = [
+        u.username || u.username_low,
+        'удалён ' + new Date(Number(u.deleted_at)).toLocaleDateString('ru-RU'),
+        u.rating ? 'рейтинг ' + u.rating : '',
+        u.banned ? 'был забанен' + (u.ban_reason ? ': ' + u.ban_reason : '') : '',
+      ].filter(Boolean).join(' · ');
+      el.appendChild(row);
+    });
+  } catch {
+    el.textContent = 'Нет доступа или ошибка загрузки';
+  }
+}
+
 async function adminLoadUsers() {
+  adminLoadDeleted();
   const listEl = document.getElementById('admin-users-list');
   const countEl = document.getElementById('admin-users-count');
   if (!listEl) return;

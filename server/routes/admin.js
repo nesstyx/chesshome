@@ -42,6 +42,14 @@ app.get('/api/admin/users', authMiddleware, async (req, res) => {
 });
 
 
+app.get('/api/admin/deleted-users', authMiddleware, async (req, res) => {
+  await requireAdmin(req, res, async () => {
+    // SELECT * — новых колонок может ещё не быть, пока никто не удалялся
+    const r = await db('SELECT * FROM deleted_usernames ORDER BY deleted_at DESC LIMIT 500');
+    res.json(r.rows);
+  });
+});
+
 app.post('/api/admin/role', authMiddleware, async (req, res) => {
   await requireOwner(req, res, async () => {
     try {
